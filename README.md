@@ -1,10 +1,10 @@
-# Copilot Studio Integration Demos
+# Copilot Studio Integration Demos with Azure API Management
 
-A comprehensive collection of demo applications showcasing how to integrate **Microsoft Copilot Studio** with various application platforms and frameworks. Each demo implements Azure Entra ID (formerly Azure AD) authentication and establishes a connection to Copilot Studio using the Direct Line channel.
+A comprehensive collection of demo applications showcasing how to integrate **Microsoft Copilot Studio** with various application platforms and frameworks using **Azure API Management (APIM)** as a secure gateway. Each demo implements Azure Entra ID (formerly Azure AD) authentication and establishes a connection to Copilot Studio through APIM.
 
 ## Overview
 
-This repository contains **five complete demo applications**, each built with a different technology stack, demonstrating best practices for integrating conversational AI into your applications:
+This repository contains **five complete demo applications**, each built with a different technology stack, demonstrating best practices for integrating conversational AI into your applications with enterprise-grade security:
 
 - **Angular** - Modern web application using Angular framework
 - **React** - Single-page application built with React and Vite
@@ -14,9 +14,46 @@ This repository contains **five complete demo applications**, each built with a 
 
 All applications share common functionality:
 - User authentication via Azure Entra ID
+- **Secure access through Azure API Management (APIM)**
 - Copilot Studio chatbot integration via Direct Line
+- JWT token validation and user-based rate limiting
+- Single Sign-On (SSO) with token passthrough
 - Secure credential handling and token management
-- Single Sign-On (SSO) capabilities where applicable
+
+## Architecture
+
+### Architecture (with APIM)
+
+```
+┌─────────────┐        ┌──────────┐        ┌─────────────┐        ┌────────────────┐
+│  Application│        │  Entra   │        │    APIM     │        │ Copilot Studio │
+│             │───────▶│   ID     │───────▶│   Gateway   │───────▶│ (Direct Line)  │
+│             │  Auth  │          │  JWT   │             │ Secret │                │
+└─────────────┘        └──────────┘        └─────────────┘        └────────────────┘
+```
+
+**Flow**: `App → Entra ID (get JWT) → APIM (validate JWT) → Direct Line → Copilot Studio`
+
+### Benefits of APIM Integration
+
+1. **Enhanced Security**
+   - Direct Line secret never exposed to client applications
+   - Centralized JWT token validation
+   - User-based rate limiting and throttling
+   - IP filtering and access control
+
+2. **Enterprise Features**
+   - Comprehensive monitoring and analytics
+   - Centralized policy management
+   - Request/response transformation
+   - API versioning and management
+
+3. **SSO & Token Management**
+   - Seamless Single Sign-On experience
+   - Automatic token passthrough to Copilot Studio
+   - Token validation and refresh handling
+
+**📘 For detailed APIM setup instructions, see [APIM-SETUP.md](./APIM-SETUP.md)**
 
 ## Demo Applications
 
@@ -105,8 +142,9 @@ All demo applications follow these architectural patterns:
 
 1. **User Authentication**: User authenticates with Azure Entra ID
 2. **Token Acquisition**: Application obtains access token via MSAL
-3. **Copilot Connection**: Application connects to Copilot Studio via Direct Line
-4. **SSO (where applicable)**: Access token passed to Copilot Studio for seamless authentication
+3. **APIM Validation**: APIM validates JWT token and user claims
+4. **Copilot Connection**: APIM forwards request to Copilot Studio via Direct Line
+5. **SSO**: Access token passed through APIM to Copilot Studio for seamless authentication
 
 ### Technology Stack
 
@@ -114,18 +152,22 @@ All demo applications follow these architectural patterns:
 |-----------|------------|
 | **Authentication** | Azure Entra ID (formerly Azure AD) |
 | **Auth Library** | MSAL (Microsoft Authentication Library) |
+| **API Gateway** | Azure API Management (APIM) |
 | **Bot Integration** | Bot Framework Direct Line API |
 | **Chatbot Platform** | Microsoft Copilot Studio |
 | **Token Management** | Silent token refresh with fallback |
+| **Security** | JWT validation, rate limiting, throttling |
 
-### Direct Line Integration
+### APIM Integration
 
-All applications use the **Direct Line channel** to communicate with Copilot Studio:
+All applications connect through **Azure API Management** which provides:
 
-- **Connection Method**: Secret-based Direct Line authentication
+- **Security**: JWT token validation, Direct Line secret protection
+- **Rate Limiting**: Per-user throttling and quotas
+- **Monitoring**: Request/response tracking and analytics
 - **Message Format**: Bot Framework Activity protocol
-- **User Context**: User ID and name passed with each message
-- **SSO Token**: Access token passed via `webchat/join` event (WPF, Console)
+- **User Context**: Extracted from JWT claims and passed to Copilot Studio
+- **SSO Token**: Access token passed via `channelData` for Single Sign-On
 
 ## Prerequisites
 
@@ -136,6 +178,7 @@ Before running any of these applications, you'll need:
 - An **Azure subscription**
 - A **registered application** in Azure Entra ID
 - **Client ID** and **Tenant ID** from your app registration
+- **API scope** exposed: `api://YOUR_CLIENT_ID/access_as_user`
 - Appropriate **redirect URIs** configured for your chosen platform:
   - Angular SPA: `http://localhost:4200`
   - React SPA: `http://localhost:5173`
@@ -143,13 +186,21 @@ Before running any of these applications, you'll need:
   - WPF Desktop: Public client/native
   - Console: Public client/native
 
-### 2. Microsoft Copilot Studio Bot
+### 2. Azure API Management (APIM)
+
+- An **APIM instance** (Developer tier minimum)
+- **APIM endpoint** configured with Copilot Studio API
+- **Direct Line secret** stored as Named Value in APIM
+- **APIM policies** configured for JWT validation and rate limiting
+- **📘 See [APIM-SETUP.md](./APIM-SETUP.md) for detailed setup instructions**
+
+### 3. Microsoft Copilot Studio Bot
 
 - A **Copilot Studio** bot (create at [copilotstudio.microsoft.com](https://copilotstudio.microsoft.com))
 - **Direct Line channel** enabled
-- **Direct Line secret key**
+- **Direct Line secret key** (stored in APIM, not in apps)
 
-### 3. Development Tools
+### 4. Development Tools
 
 Depending on which demo you want to run:
 
@@ -172,18 +223,32 @@ Depending on which demo you want to run:
    - Go to [Azure Portal](https://portal.azure.com)
    - Navigate to **Azure Active Directory** > **App registrations** > **New registration**
    - Configure redirect URIs based on which demo you're running
+   - **Expose an API** with scope `api://YOUR_CLIENT_ID/access_as_user`
    - Note your **Client ID** and **Tenant ID**
 
-3. **Configure Copilot Studio**
+3. **Set up Azure API Management**
+   - Create an APIM instance (Developer tier or higher)
+   - Configure Copilot Studio API in APIM
+   - Add Direct Line operations (start conversation, send/get activities)
+   - Configure APIM policies for JWT validation and rate limiting
+   - **📘 Follow the complete guide in [APIM-SETUP.md](./APIM-SETUP.md)**
+
+4. **Configure Copilot Studio**
    - Go to [Copilot Studio](https://copilotstudio.microsoft.com)
    - Create or open your bot
-   - Navigate to **Channels** > **Direct Line**
-   - Enable the channel and copy a **Secret key**
+   - Enable **Direct Line** channel and copy the **Secret key**
+   - Configure **Authentication** with Azure AD for SSO
+   - **Store Direct Line secret in APIM Named Values (not in your app)**
+   - **📘 See [COPILOT-SETUP.md](./COPILOT-SETUP.md) for complete Copilot Studio configuration**
 
-4. **Choose a demo and configure it**
+5. **Choose a demo and configure it**
    - Navigate to the desired demo folder
-   - Update configuration files with your Azure and Copilot Studio credentials
+   - Update configuration files with your:
+     - Azure AD Client ID and Tenant ID
+     - **APIM endpoint** (e.g., `https://your-apim.azure-api.net/bot`)
    - Follow the specific README for that demo
+
+**⚠️ Important**: Applications do not use Direct Line secret directly. The secret is stored securely in APIM, and apps authenticate using Azure AD tokens.
 
 ### Running Individual Demos
 
@@ -234,25 +299,32 @@ Each application requires similar configuration values. Here's what you'll need 
 {
   "ClientId": "YOUR_APPLICATION_CLIENT_ID",
   "TenantId": "YOUR_TENANT_ID",
-  "Authority": "https://login.microsoftonline.com/YOUR_TENANT_ID"
+  "Authority": "https://login.microsoftonline.com/YOUR_TENANT_ID",
+  "Scopes": ["api://YOUR_CLIENT_ID/access_as_user"]
 }
 ```
 
-### Copilot Studio Configuration
+### APIM Configuration
 
 ```json
 {
-  "DirectLineSecret": "YOUR_DIRECT_LINE_SECRET"
+  "Endpoint": "https://YOUR_APIM_NAME.azure-api.net/bot"
 }
 ```
 
-**Important**: Never commit your actual credentials to source control. Use environment variables or Azure Key Vault for production deployments.
+**Important Notes**:
+- **Never commit credentials to source control**. Use environment variables or Azure Key Vault for production deployments
+- **Direct Line secret** is now stored in APIM Named Values, not in application configuration
+- **APIM endpoint** replaces direct Direct Line connections in all apps
+- Applications use **Azure AD tokens** to authenticate with APIM, which then uses the Direct Line secret to connect to Copilot Studio
 
 ## Project Structure
 
 ```
 apim-copilot-studio/
 ├── README.md                    # This file
+├── APIM-SETUP.md                # Complete APIM setup guide
+├── COPILOT-SETUP.md             # Copilot Studio configuration guide
 ├── .gitignore                   # Git ignore rules
 ├── angular/                     # Angular demo application
 │   ├── src/

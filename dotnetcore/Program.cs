@@ -21,7 +21,7 @@ class Program
         var clientId = configuration["AzureAd:ClientId"];
         var tenantId = configuration["AzureAd:TenantId"];
         var scopes = configuration.GetSection("AzureAd:Scopes").Get<string[]>() ?? new[] { "User.Read" };
-        var directLineSecret = configuration["CopilotStudio:DirectLineSecret"];
+        var apimEndpoint = configuration["Apim:Endpoint"];
 
         // Validate configuration
         if (string.IsNullOrEmpty(clientId) || clientId == "YOUR_CLIENT_ID")
@@ -36,9 +36,9 @@ class Program
             return;
         }
 
-        if (string.IsNullOrEmpty(directLineSecret) || directLineSecret == "YOUR_DIRECT_LINE_SECRET")
+        if (string.IsNullOrEmpty(apimEndpoint) || apimEndpoint.Contains("YOUR_APIM_NAME"))
         {
-            Console.WriteLine("✗ Error: Please configure your Copilot Studio Direct Line Secret in appsettings.json");
+            Console.WriteLine("✗ Error: Please configure your APIM Endpoint in appsettings.json");
             return;
         }
 
@@ -60,11 +60,11 @@ class Program
         var userName = authService.GetUserDisplayName() ?? "User";
 
         Console.WriteLine();
-        Console.WriteLine("Step 2: Connect to Copilot Studio");
+        Console.WriteLine("Step 2: Connect to Copilot Studio via APIM");
         Console.WriteLine("-------------------------------------------");
 
-        // Connect to Copilot Studio
-        var copilotService = new CopilotStudioService(directLineSecret, userId, userName, accessToken);
+        // Connect to Copilot Studio through APIM
+        var copilotService = new CopilotStudioService(apimEndpoint, userId, userName, accessToken);
         var connected = await copilotService.StartConversationAsync();
 
         if (!connected)
@@ -139,5 +139,7 @@ class Program
 
             Console.WriteLine();
         }
+
+        copilotService.Dispose();
     }
 }

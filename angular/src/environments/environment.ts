@@ -5,9 +5,11 @@ export const environment = {
     clientId: 'YOUR_CLIENT_ID', // Replace with your Azure app registration client ID
     authority: 'https://login.microsoftonline.com/YOUR_TENANT_ID', // Replace with your tenant ID
     redirectUri: 'http://localhost:4200',
+    scopes: ['api://YOUR_CLIENT_ID/access_as_user'] // API scopes for APIM access
   },
-  copilotStudio: {
-    // Direct Line secret from Copilot Studio
-    directLineSecret: 'YOUR_DIRECT_LINE_SECRET', // Replace with your Direct Line secret
+  apim: {
+    // Azure API Management endpoint
+    endpoint: 'https://YOUR_APIM_NAME.azure-api.net/bot', // Replace with your APIM endpoint
+    // Direct Line secret is now stored securely in APIM, not in the app
   }
 };

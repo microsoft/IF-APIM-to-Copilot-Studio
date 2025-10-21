@@ -31,7 +31,7 @@ public partial class MainWindow : Window
             var clientId = _config.GetValue("AzureAd:ClientId");
             var tenantId = _config.GetValue("AzureAd:TenantId");
             var scopes = _config.GetArrayValue("AzureAd:Scopes");
-            _directLineSecret = _config.GetValue("CopilotStudio:DirectLineSecret");
+            _directLineSecret = _config.GetValue("Apim:Endpoint");
 
             // Validate configuration
             if (string.IsNullOrEmpty(clientId) || clientId == "YOUR_CLIENT_ID")
@@ -42,9 +42,9 @@ public partial class MainWindow : Window
                 return;
             }
 
-            if (string.IsNullOrEmpty(_directLineSecret) || _directLineSecret == "YOUR_DIRECT_LINE_SECRET")
+            if (string.IsNullOrEmpty(_directLineSecret) || _directLineSecret.Contains("YOUR_APIM_NAME"))
             {
-                MessageBox.Show("Please configure Direct Line secret in appsettings.json",
+                MessageBox.Show("Please configure APIM endpoint in appsettings.json",
                     "Configuration Error", MessageBoxButton.OK, MessageBoxImage.Warning);
                 StatusText.Text = "Configuration required";
                 return;
@@ -109,7 +109,7 @@ public partial class MainWindow : Window
             var htmlContent = File.ReadAllText(htmlPath);
 
             // Replace placeholders with actual values
-            htmlContent = htmlContent.Replace("{{DIRECT_LINE_SECRET}}", _directLineSecret);
+            htmlContent = htmlContent.Replace("{{APIM_ENDPOINT}}", _directLineSecret); // _directLineSecret now holds APIM endpoint
             htmlContent = htmlContent.Replace("{{USER_ID}}", userId);
             htmlContent = htmlContent.Replace("{{USER_NAME}}", userName);
             htmlContent = htmlContent.Replace("{{ACCESS_TOKEN}}", token ?? "");

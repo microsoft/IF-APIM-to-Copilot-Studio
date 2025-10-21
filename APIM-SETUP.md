@@ -1,0 +1,618 @@
+# Azure API Management (APIM) Setup Guide
+
+This document provides complete instructions for setting up Azure API Management as a secure gateway between your applications and Copilot Studio.
+
+## Architecture Overview
+
+```
+┌─────────────┐        ┌──────────┐        ┌─────────────┐        ┌────────────────┐
+│  Web/Desktop│        │  Entra   │        │    APIM     │        │ Copilot Studio │
+│     App     │───────▶│   ID     │───────▶│   Gateway   │───────▶│  (Direct Line) │
+│             │  Auth  │          │  JWT   │             │ Secret │                │
+└─────────────┘        └──────────┘        └─────────────┘        └────────────────┘
+```
+
+**Old (Traditional) Flow**: `App → Direct Line (with secret) → Copilot Studio`
+
+**New (Enhanced) Flow**: `App → Entra ID (get JWT) → APIM (validate JWT) → Direct Line → Copilot Studio`
+
+## Benefits of Using APIM
+
+1. **Security**
+   - Direct Line secret never exposed to client applications
+   - Centralized JWT token validation
+   - User-based rate limiting and throttling
+   - IP filtering and access control
+
+2. **Monitoring & Analytics**
+   - Track all bot interactions
+   - Monitor API usage patterns
+   - Set up alerts for failures or high latency
+   - Integration with Application Insights
+
+3. **Management**
+   - Centralized policy management
+   - Request/response transformation
+   - Caching capabilities
+   - API versioning support
+
+## Prerequisites
+
+- An Azure subscription
+- A Copilot Studio bot with Direct Line channel enabled
+- An Azure Entra ID app registration
+- Owner or Contributor access to create APIM resources
+
+## Step 1: Create APIM Instance
+
+### 1.1 Create APIM Resource
+
+1. Go to [Azure Portal](https://portal.azure.com)
+2. Click **Create a resource** > **Integration** > **API Management**
+3. Configure the instance:
+   - **Subscription**: Your subscription
+   - **Resource group**: Create new or select existing
+   - **Region**: Choose region closest to your users
+   - **Resource name**: `your-apim-name` (must be globally unique)
+   - **Organization name**: Your organization
+   - **Administrator email**: Your email
+   - **Pricing tier**:
+     - **Developer**: For testing/development ($50/month)
+     - **Standard**: For production ($700/month)
+     - **Premium**: For enterprise ($3500/month, includes VNet support)
+
+4. Click **Review + create** then **Create**
+
+**Note**: APIM deployment can take 30-45 minutes.
+
+### 1.2 Note Your APIM Endpoint
+
+Once deployed, note your APIM gateway URL:
+```
+https://your-apim-name.azure-api.net
+```
+
+## Step 2: Configure Direct Line Secret in APIM
+
+### 2.1 Store Direct Line Secret as Named Value
+
+1. In your APIM instance, go to **APIs** > **Named values**
+2. Click **+ Add**
+3. Configure:
+   - **Display name**: `direct-line-secret`
+   - **Name**: `direct-line-secret`
+   - **Type**: Secret
+   - **Value**: Your Direct Line secret from Copilot Studio
+   - **Secret**: Check this box
+4. Click **Save**
+
+### 2.2 Get Your Direct Line Secret
+
+If you don't have it:
+1. Go to [Copilot Studio](https://copilotstudio.microsoft.com)
+2. Open your bot
+3. Go to **Channels** > **Direct Line**
+4. Copy one of the secret keys
+
+**📘 For complete Copilot Studio configuration including SSO setup, see [COPILOT-SETUP.md](./COPILOT-SETUP.md)**
+
+## Step 3: Create API in APIM
+
+### 3.1 Create the API
+
+1. In APIM, go to **APIs** > **+ Add API**
+2. Select **HTTP** (manual API)
+3. Configure:
+   - **Display name**: `Copilot Studio Bot`
+   - **Name**: `copilot-studio-bot`
+   - **Web service URL**: `https://directline.botframework.com`
+   - **API URL suffix**: `bot`
+   - **Products**: Select `Unlimited` (or create a new product)
+
+4. Click **Create**
+
+### 3.2 Add API Operations
+
+Add the following operations to your API:
+
+#### Operation 1: Start Conversation
+- **Display name**: `Start Conversation`
+- **Name**: `start-conversation`
+- **URL**: `POST /v3/directline/conversations`
+
+#### Operation 2: Send Activity
+- **Display name**: `Send Activity`
+- **Name**: `send-activity`
+- **URL**: `POST /v3/directline/conversations/{conversationId}/activities`
+- **Template parameters**:
+  - Name: `conversationId`, Type: `string`, Required: `true`
+
+#### Operation 3: Get Activities
+- **Display name**: `Get Activities`
+- **Name**: `get-activities`
+- **URL**: `GET /v3/directline/conversations/{conversationId}/activities`
+- **Template parameters**:
+  - Name: `conversationId`, Type: `string`, Required: `true`
+- **Query parameters**:
+  - Name: `watermark`, Type: `string`, Required: `false`
+
+#### Operation 4: Refresh Token (Optional)
+- **Display name**: `Refresh Token`
+- **Name**: `refresh-token`
+- **URL**: `POST /v3/directline/tokens/refresh`
+
+## Step 4: Configure APIM Policies
+
+### 4.1 All Operations Policy
+
+Go to **All operations** policy editor and add this inbound policy:
+
+```xml
+<policies>
+    <inbound>
+        <base />
+
+        <!-- CORS Configuration for Browser-Based Apps -->
+        <cors allow-credentials="true">
+            <allowed-origins>
+                <origin>http://localhost:4200</origin> <!-- Angular -->
+                <origin>http://localhost:5173</origin> <!-- React/Vite -->
+                <origin>https://localhost:7000</origin> <!-- MVC HTTPS -->
+                <origin>http://localhost:5000</origin> <!-- MVC HTTP -->
+                <!-- Add your production domains here -->
+            </allowed-origins>
+            <allowed-methods>
+                <method>GET</method>
+                <method>POST</method>
+                <method>OPTIONS</method>
+            </allowed-methods>
+            <allowed-headers>
+                <header>Authorization</header>
+                <header>Content-Type</header>
+            </allowed-headers>
+            <expose-headers>
+                <header>*</header>
+            </expose-headers>
+        </cors>
+
+        <!-- Validate Entra ID JWT Token -->
+        <validate-jwt
+            header-name="Authorization"
+            failed-validation-httpcode="401"
+            failed-validation-error-message="Unauthorized. Invalid or expired token."
+            require-expiration-time="true"
+            require-signed-tokens="true"
+            output-token-variable-name="validated-jwt">
+
+            <!-- Entra ID OpenID configuration -->
+            <openid-config url="https://login.microsoftonline.com/YOUR_TENANT_ID/v2.0/.well-known/openid-configuration" />
+
+            <!-- Validate audience (your app's client ID or API URI) -->
+            <audiences>
+                <audience>api://YOUR_CLIENT_ID</audience>
+                <audience>YOUR_CLIENT_ID</audience>
+            </audiences>
+
+            <!-- Validate issuer -->
+            <issuers>
+                <issuer>https://login.microsoftonline.com/YOUR_TENANT_ID/v2.0</issuer>
+                <issuer>https://sts.windows.net/YOUR_TENANT_ID/</issuer>
+            </issuers>
+
+            <!-- Optional: Require specific claims/scopes -->
+            <required-claims>
+                <claim name="scp" match="any">
+                    <value>access_as_user</value>
+                </claim>
+            </required-claims>
+        </validate-jwt>
+
+        <!-- Extract user information from JWT -->
+        <set-variable name="user-id" value="@{
+            var jwt = (Jwt)context.Variables["validated-jwt"];
+            return jwt.Claims.GetValueOrDefault("oid", "unknown");
+        }" />
+
+        <set-variable name="user-email" value="@{
+            var jwt = (Jwt)context.Variables["validated-jwt"];
+            return jwt.Claims.GetValueOrDefault("preferred_username", "unknown");
+        }" />
+
+        <set-variable name="user-name" value="@{
+            var jwt = (Jwt)context.Variables["validated-jwt"];
+            return jwt.Claims.GetValueOrDefault("name", "User");
+        }" />
+
+        <!-- User-specific rate limiting (100 requests per minute per user) -->
+        <rate-limit-by-key
+            calls="100"
+            renewal-period="60"
+            counter-key="@((string)context.Variables["user-id"])" />
+
+        <!-- Global throttling (1000 requests per hour) -->
+        <quota-by-key
+            calls="1000"
+            renewal-period="3600"
+            counter-key="@((string)context.Variables["user-id"])" />
+
+        <!-- Replace user's token with Direct Line secret for backend -->
+        <set-header name="Authorization" exists-action="override">
+            <value>@("Bearer " + "{{direct-line-secret}}")</value>
+        </set-header>
+
+        <!-- Add user context headers for logging -->
+        <set-header name="X-User-Id" exists-action="override">
+            <value>@((string)context.Variables["user-id"])</value>
+        </set-header>
+
+        <set-header name="X-User-Email" exists-action="override">
+            <value>@((string)context.Variables["user-email"])</value>
+        </set-header>
+
+    </inbound>
+
+    <backend>
+        <base />
+    </backend>
+
+    <outbound>
+        <base />
+
+        <!-- Remove sensitive headers from response -->
+        <set-header name="X-Powered-By" exists-action="delete" />
+        <set-header name="Server" exists-action="delete" />
+
+        <!-- Add user info to response headers (optional) -->
+        <set-header name="X-Authenticated-User" exists-action="override">
+            <value>@((string)context.Variables["user-email"])</value>
+        </set-header>
+    </outbound>
+
+    <on-error>
+        <base />
+
+        <!-- Custom error response -->
+        <return-response>
+            <set-status code="@(context.Response.StatusCode)" reason="@(context.Response.StatusReason)" />
+            <set-header name="Content-Type" exists-action="override">
+                <value>application/json</value>
+            </set-header>
+            <set-body>@{
+                return new JObject(
+                    new JProperty("error", new JObject(
+                        new JProperty("code", context.Response.StatusCode),
+                        new JProperty("message", context.LastError?.Message ?? "An error occurred")
+                    ))
+                ).ToString();
+            }</set-body>
+        </return-response>
+    </on-error>
+</policies>
+```
+
+**Important**: Replace `YOUR_TENANT_ID` and `YOUR_CLIENT_ID` with your actual values.
+
+### 4.2 Send Activity Operation Policy (Optional SSO Enhancement)
+
+For the "Send Activity" operation, you can add this additional inbound policy to inject SSO tokens:
+
+```xml
+<policies>
+    <inbound>
+        <base />
+
+        <!-- Store the user's access token for SSO -->
+        <set-variable name="user-token" value="@{
+            var authHeader = context.Request.Headers.GetValueOrDefault("Authorization", "");
+            return authHeader.Replace("Bearer ", "");
+        }" />
+
+        <!-- Inject user token into activity channelData for SSO -->
+        <set-body>@{
+            var body = context.Request.Body.As<JObject>(preserveContent: true);
+            var jwt = (Jwt)context.Variables["validated-jwt"];
+
+            if (body != null) {
+                // Set user information
+                if (body["from"] == null) {
+                    body["from"] = new JObject();
+                }
+                body["from"]["id"] = jwt.Claims.GetValueOrDefault("oid", "unknown");
+                body["from"]["name"] = jwt.Claims.GetValueOrDefault("name", "User");
+
+                // Add channel data with OAuth token for SSO
+                if (body["channelData"] == null) {
+                    body["channelData"] = new JObject();
+                }
+
+                // Merge existing channelData if present
+                var existingChannelData = body["channelData"] as JObject;
+                if (existingChannelData != null && existingChannelData["oauthAccessToken"] != null) {
+                    // Token already set by client, keep it
+                } else {
+                    body["channelData"]["oauthAccessToken"] = (string)context.Variables["user-token"];
+                }
+
+                body["channelData"]["userPrincipalName"] = jwt.Claims.GetValueOrDefault("preferred_username", "");
+                body["channelData"]["tenantId"] = jwt.Claims.GetValueOrDefault("tid", "");
+            }
+
+            return body.ToString();
+        }</set-body>
+    </inbound>
+</policies>
+```
+
+## Step 5: Configure Entra ID App Registration
+
+### 5.1 Expose an API
+
+1. Go to [Azure Portal](https://portal.azure.com) > **Entra ID** > **App registrations**
+2. Select your app registration
+3. Go to **Expose an API**
+4. Click **+ Add a scope**
+5. If no Application ID URI is set, click **Set** and accept the default `api://YOUR_CLIENT_ID`
+6. Create scope:
+   - **Scope name**: `access_as_user`
+   - **Who can consent**: Admins and users
+   - **Admin consent display name**: `Access bot as user`
+   - **Admin consent description**: `Allows the app to access the bot on behalf of the signed-in user`
+   - **User consent display name**: `Chat with bot`
+   - **User consent description**: `Allows you to chat with the bot`
+   - **State**: Enabled
+7. Click **Add scope**
+
+### 5.2 Update Application Redirect URIs
+
+Ensure all redirect URIs are configured:
+
+**For SPAs (Angular, React)**:
+- Platform: Single-page application
+- URIs:
+  - `http://localhost:4200` (Angular)
+  - `http://localhost:5173` (React)
+
+**For Web (MVC)**:
+- Platform: Web
+- URIs:
+  - `https://localhost:7000/signin-oidc`
+  - `http://localhost:5000/signin-oidc`
+
+**For Desktop (WPF, Console)**:
+- Platform: Mobile and desktop applications
+- URI: `http://localhost`
+
+### 5.3 Grant API Permissions (Optional)
+
+If your bot needs to call Microsoft Graph on behalf of users:
+
+1. Go to **API permissions**
+2. Click **+ Add a permission**
+3. Select **Microsoft Graph** > **Delegated permissions**
+4. Add permissions as needed (e.g., `User.Read`, `Mail.Read`, etc.)
+5. Click **Grant admin consent** if required
+
+## Step 6: Test Your APIM Configuration
+
+### 6.1 Test with Postman or curl
+
+```bash
+# 1. Get an access token
+# Use your app to authenticate and get a token, or use Azure CLI:
+az login
+TOKEN=$(az account get-access-token --resource api://YOUR_CLIENT_ID --query accessToken -o tsv)
+
+# 2. Start a conversation
+curl -X POST \
+  https://your-apim-name.azure-api.net/bot/v3/directline/conversations \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json"
+
+# 3. Send a message (replace {conversationId} with the ID from step 2)
+curl -X POST \
+  https://your-apim-name.azure-api.net/bot/v3/directline/conversations/{conversationId}/activities \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "type": "message",
+    "from": { "id": "user1" },
+    "text": "Hello bot!"
+  }'
+
+# 4. Get responses
+curl -X GET \
+  "https://your-apim-name.azure-api.net/bot/v3/directline/conversations/{conversationId}/activities" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+### 6.2 Test with Your Applications
+
+1. Update each app's configuration with your APIM endpoint
+2. Run the application
+3. Authenticate with Entra ID
+4. Try sending messages to the bot
+5. Check APIM analytics to see the requests
+
+## Step 7: Monitor and Optimize
+
+### 7.1 Enable Application Insights
+
+1. In APIM, go to **Application Insights**
+2. Click **+ Add**
+3. Create new or select existing Application Insights
+4. Enable for all APIs
+5. Set sampling to 100% for testing, lower for production
+
+### 7.2 View Analytics
+
+- **APIM Analytics**: Go to **Analytics** in APIM portal
+- **Application Insights**: View detailed telemetry in Application Insights
+- **Metrics**: Monitor request rates, latency, errors in **Metrics** blade
+
+### 7.3 Set Up Alerts
+
+1. Go to **Alerts** in APIM
+2. Create alert rules for:
+   - High error rate (>5% failures)
+   - High latency (>2 seconds)
+   - Rate limit exceeded
+   - Quota exceeded
+
+## Advanced Configuration
+
+### Group-Based Access Control
+
+Restrict access based on Entra ID group membership:
+
+```xml
+<validate-jwt header-name="Authorization">
+    <!-- ... existing config ... -->
+    <required-claims>
+        <claim name="groups" match="any">
+            <value>GROUP_ID_1</value> <!-- Replace with actual group IDs -->
+            <value>GROUP_ID_2</value>
+        </claim>
+    </required-claims>
+</validate-jwt>
+```
+
+### Role-Based Rate Limiting
+
+Different limits for different users:
+
+```xml
+<choose>
+    <when condition="@{
+        var jwt = (Jwt)context.Variables["validated-jwt"];
+        var roles = jwt.Claims.GetValueOrDefault("roles", "");
+        return roles.Contains("PremiumUser");
+    }">
+        <!-- Premium users get higher limits -->
+        <rate-limit-by-key calls="500" renewal-period="60"
+                          counter-key="@((string)context.Variables["user-id"])" />
+    </when>
+    <otherwise>
+        <!-- Standard users -->
+        <rate-limit-by-key calls="100" renewal-period="60"
+                          counter-key="@((string)context.Variables["user-id"])" />
+    </otherwise>
+</choose>
+```
+
+### Response Caching
+
+Cache bot responses for frequently asked questions:
+
+```xml
+<cache-lookup vary-by-developer="false" vary-by-developer-groups="false">
+    <vary-by-query-parameter>watermark</vary-by-query-parameter>
+</cache-lookup>
+
+<!-- In outbound policy -->
+<cache-store duration="60" />
+```
+
+### IP Whitelisting
+
+Restrict access to specific IP addresses:
+
+```xml
+<ip-filter action="allow">
+    <address>13.66.201.0/24</address>
+    <address>13.66.140.128/25</address>
+    <address-range from="192.168.1.1" to="192.168.1.100" />
+</ip-filter>
+```
+
+## Troubleshooting
+
+### Common Issues
+
+**401 Unauthorized**
+- Verify JWT token is valid and not expired
+- Check that audience and issuer match your Entra ID configuration
+- Ensure scopes are correctly configured
+
+**403 Forbidden**
+- Check rate limiting/quota policies
+- Verify user has required claims or group membership
+- Check IP filtering rules
+
+**404 Not Found**
+- Verify APIM endpoint URL is correct
+- Check that API operations are configured correctly
+- Ensure backend URL is `https://directline.botframework.com`
+
+**500 Internal Server Error**
+- Check APIM policy syntax
+- Review Application Insights for detailed errors
+- Verify Direct Line secret is correct
+
+**CORS Errors**
+- Add your application origin to CORS policy
+- Ensure `OPTIONS` method is allowed
+- Check that credentials are allowed
+
+### Debug Tips
+
+1. **Enable APIM Tracing**
+   ```
+   Add header: Ocp-Apim-Trace: true
+   Add header: Ocp-Apim-Subscription-Key: YOUR_SUBSCRIPTION_KEY
+   ```
+
+2. **Check Policy Execution**
+   - Use `trace()` statements in policies
+   - View execution in trace output
+
+3. **Test Backend Directly**
+   - Try calling Direct Line API directly with your secret
+   - Isolate whether issue is in APIM or Direct Line
+
+## Security Best Practices
+
+1. **Never expose Direct Line secret to clients**
+2. **Always use HTTPS in production**
+3. **Implement proper rate limiting per user**
+4. **Enable Application Insights for monitoring**
+5. **Rotate Direct Line secrets regularly**
+6. **Use managed identities where possible**
+7. **Implement IP filtering for internal apps**
+8. **Set up alerts for unusual activity**
+9. **Use separate APIM instances for dev/prod**
+10. **Regularly review and audit access logs**
+
+## Cost Optimization
+
+- **Developer tier**: ~$50/month, good for testing
+- **Standard tier**: ~$700/month, production ready
+- Use **caching** to reduce backend calls
+- Monitor and optimize rate limits
+- Consider **consumption tier** for variable workloads
+
+## Next Steps
+
+1. ✅ Configure APIM with policies from this guide
+2. ✅ **Configure Copilot Studio with authentication** - See [COPILOT-SETUP.md](./COPILOT-SETUP.md)
+3. ✅ Update all 5 demo applications with APIM endpoint
+4. ✅ Test authentication and bot interaction end-to-end
+5. ✅ Verify SSO is working (no second login prompt in bot)
+6. ✅ Monitor usage in Application Insights
+7. ✅ Fine-tune rate limits and quotas based on usage
+8. ✅ Set up production APIM instance
+9. ✅ Configure custom domains and SSL certificates
+10. ✅ Implement CI/CD for APIM policy deployment
+
+## Resources
+
+### Related Guides
+- [Copilot Studio Setup Guide](./COPILOT-SETUP.md) - Configure Copilot Studio for SSO
+- [Main README](./README.md) - Repository overview and quick start
+
+### Microsoft Documentation
+- [APIM Documentation](https://docs.microsoft.com/azure/api-management/)
+- [APIM Policy Reference](https://docs.microsoft.com/azure/api-management/api-management-policies)
+- [Direct Line API Reference](https://docs.microsoft.com/azure/bot-service/rest-api/bot-framework-rest-direct-line-3-0-concepts)
+- [Entra ID Documentation](https://docs.microsoft.com/azure/active-directory/)
+- [Bot Framework Documentation](https://docs.microsoft.com/azure/bot-service/)
+- [Copilot Studio Documentation](https://docs.microsoft.com/power-virtual-agents/)

@@ -115,24 +115,99 @@ export class App implements OnInit, OnDestroy, AfterViewInit {
         return;
       }
 
-      // Create Direct Line connection
-      const directLine = WebChat.createDirectLine({
-        secret: environment.copilotStudio.directLineSecret
+      // Get access token for APIM
+      const account = this.authService.instance.getActiveAccount();
+      if (!account) {
+        console.error('No active account found');
+        return;
+      }
+
+      const tokenResponse = await this.authService.instance.acquireTokenSilent({
+        scopes: environment.azure.scopes,
+        account: account
       });
+
+      const accessToken = tokenResponse.accessToken;
+      const userId = account.homeAccountId || 'user';
+      const userName = account.name || 'User';
+
+      // Start conversation through APIM
+      const conversationResponse = await fetch(`${environment.apim.endpoint}/v3/directline/conversations`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json'
+        }
+      });
+
+      if (!conversationResponse.ok) {
+        throw new Error(`Failed to start conversation: ${conversationResponse.statusText}`);
+      }
+
+      const { conversationId, token: conversationToken } = await conversationResponse.json();
+
+      // Create Direct Line connection with APIM endpoint
+      const directLine = WebChat.createDirectLine({
+        token: conversationToken,
+        domain: `${environment.apim.endpoint}`,
+        webSocket: false // APIM may not support WebSocket in all tiers
+      });
+
+      // Create store middleware to inject access token for SSO
+      const store = WebChat.createStore(
+        {},
+        ({ dispatch }: any) => (next: any) => (action: any) => {
+          if (action.type === 'DIRECT_LINE/CONNECT_FULFILLED') {
+            // Send initial event with SSO token
+            dispatch({
+              type: 'WEB_CHAT/SEND_EVENT',
+              payload: {
+                name: 'webchat/join',
+                value: {
+                  userId: userId,
+                  userName: userName,
+                  language: 'en-US'
+                }
+              }
+            });
+          }
+
+          // Inject access token into all outgoing activities
+          if (action.type === 'DIRECT_LINE/POST_ACTIVITY') {
+            action = {
+              ...action,
+              payload: {
+                ...action.payload,
+                activity: {
+                  ...action.payload.activity,
+                  channelData: {
+                    ...action.payload.activity.channelData,
+                    oauthAccessToken: accessToken
+                  }
+                }
+              }
+            };
+          }
+
+          return next(action);
+        }
+      );
 
       // Style options for the webchat
       const styleOptions = {
         hideUploadButton: true,
         botAvatarInitials: 'CS',
-        userAvatarInitials: this.userName?.substring(0, 2).toUpperCase() || 'ME',
+        userAvatarInitials: userName.substring(0, 2).toUpperCase() || 'ME',
       };
 
       // Render the webchat
       WebChat.renderWebChat(
         {
           directLine,
+          store,
           styleOptions,
-          userID: this.authService.instance.getActiveAccount()?.homeAccountId || 'user'
+          userID: userId,
+          username: userName
         },
         this.webchatContainer.nativeElement
       );
