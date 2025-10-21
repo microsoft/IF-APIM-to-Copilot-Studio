@@ -1,0 +1,28 @@
+<div class="app-container">
+  <header class="app-header">
+    <h1>{{ title }}</h1>
+    <div class="auth-section">
+      @if (isAuthenticated) {
+        <div class="user-info">
+          <span class="user-name">Welcome, {{ userName }}</span>
+          <button class="btn btn-logout" (click)="logout()">Logout</button>
+        </div>
+      } @else {
+        <button class="btn btn-login" (click)="login()">Sign in with Microsoft</button>
+      }
+    </div>
+  </header>
+
+  <main class="app-main">
+    @if (isAuthenticated) {
+      <div class="chat-container">
+        <div #webchat class="webchat"></div>
+      </div>
+    } @else {
+      <div class="welcome-message">
+        <h2>Welcome to Copilot Studio Chat</h2>
+        <p>Please sign in with your Microsoft account to start chatting with the copilot.</p>
+      </div>
+    }
+  </main>
+</div>

@@ -1,0 +1,88 @@
+@{
+    ViewData["Title"] = "Copilot Studio Chat";
+}
+
+<div class="chat-page">
+    <div class="chat-header">
+        <h2>Welcome, @ViewData["UserName"]!</h2>
+        <p>Start chatting with the Copilot Studio bot below.</p>
+    </div>
+
+    <div id="webchat" class="webchat-container"></div>
+</div>
+
+@section Scripts {
+    <script>
+        (async function () {
+            const directLineSecret = '@ViewData["DirectLineSecret"]';
+
+            if (!directLineSecret || directLineSecret === 'YOUR_DIRECT_LINE_SECRET') {
+                document.getElementById('webchat').innerHTML =
+                    '<div class="alert alert-warning">Please configure your Direct Line secret in appsettings.json</div>';
+                return;
+            }
+
+            // Create Direct Line connection
+            const directLine = window.WebChat.createDirectLine({
+                secret: directLineSecret
+            });
+
+            // Get user name
+            const userName = '@ViewData["UserName"]';
+            const userInitials = userName.substring(0, 2).toUpperCase();
+
+            // Style options for the webchat
+            const styleOptions = {
+                hideUploadButton: true,
+                botAvatarInitials: 'CS',
+                userAvatarInitials: userInitials
+            };
+
+            // Render the webchat
+            window.WebChat.renderWebChat(
+                {
+                    directLine: directLine,
+                    styleOptions: styleOptions,
+                    userID: '@(User.Identity?.Name ?? "user")'
+                },
+                document.getElementById('webchat')
+            );
+        })();
+    </script>
+}
+
+<style>
+    .chat-page {
+        display: flex;
+        flex-direction: column;
+        height: calc(100vh - 100px);
+        padding: 0;
+    }
+
+    .chat-header {
+        padding: 1rem 2rem;
+        background-color: #f8f9fa;
+        border-bottom: 1px solid #dee2e6;
+    }
+
+    .chat-header h2 {
+        margin: 0 0 0.5rem 0;
+        font-size: 1.5rem;
+        color: #0078d4;
+    }
+
+    .chat-header p {
+        margin: 0;
+        color: #6c757d;
+    }
+
+    .webchat-container {
+        flex: 1;
+        overflow: hidden;
+        background-color: white;
+    }
+
+    .webchat-container > * {
+        height: 100%;
+    }
+</style>

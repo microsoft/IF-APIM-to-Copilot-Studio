@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ng new:*)",
+      "Bash(npx -y @angular/cli@latest new angular-app --routing=false --style=css --standalone --skip-git --directory=.)",
+      "Bash(yarn add:*)",
+      "Bash(yarn build:*)",
+      "Read(//Users/joshua/projects/microsoft/demos/apim-copilot-studio/**)",
+      "Bash(yarn create:*)",
+      "Bash(yarn install)",
+      "Bash(dotnet build:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

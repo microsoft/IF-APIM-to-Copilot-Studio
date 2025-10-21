@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Copilot Studio Chat</title>
+
+    <!-- Bot Framework WebChat CSS -->
+    <link href="https://cdn.botframework.com/botframework-webchat/latest/botframework-webchat-minimal.css" rel="stylesheet" />
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            height: 100vh;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        #webchat {
+            height: 100%;
+            width: 100%;
+        }
+
+        .loading {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            font-size: 18px;
+            color: #0078D4;
+        }
+    </style>
+</head>
+<body>
+    <div id="webchat" role="main">
+        <div class="loading">Initializing chat...</div>
+    </div>
+
+    <!-- Bot Framework WebChat JS -->
+    <script crossorigin="anonymous" src="https://cdn.botframework.com/botframework-webchat/latest/webchat.js"></script>
+
+    <script>
+        (async function () {
+            try {
+                const directLineSecret = '{{DIRECT_LINE_SECRET}}';
+                const userId = '{{USER_ID}}';
+                const userName = '{{USER_NAME}}';
+                const accessToken = '{{ACCESS_TOKEN}}';
+
+                if (!directLineSecret || directLineSecret === 'YOUR_DIRECT_LINE_SECRET') {
+                    document.getElementById('webchat').innerHTML =
+                        '<div class="loading" style="color: red;">Direct Line secret not configured</div>';
+                    return;
+                }
+
+                // Create Direct Line connection with token for SSO
+                const directLineConfig = {
+                    secret: directLineSecret
+                };
+
+                // If we have an access token, include it for SSO
+                if (accessToken && accessToken !== '') {
+                    directLineConfig.token = accessToken;
+                }
+
+                const directLine = window.WebChat.createDirectLine(directLineConfig);
+
+                // Extract user initials for avatar
+                const userInitials = userName
+                    ? userName.substring(0, 2).toUpperCase()
+                    : 'ME';
+
+                // Style options for the webchat
+                const styleOptions = {
+                    hideUploadButton: true,
+                    botAvatarInitials: 'CS',
+                    userAvatarInitials: userInitials,
+                    bubbleBackground: '#0078D4',
+                    bubbleFromUserBackground: '#E0E0E0',
+                    bubbleFromUserTextColor: '#000000'
+                };
+
+                // Store configuration for SSO
+                const store = window.WebChat.createStore({}, ({ dispatch }) => next => action => {
+                    // Handle incoming activities and inject user info if needed
+                    if (action.type === 'DIRECT_LINE/CONNECT_FULFILLED') {
+                        // Send user information to the bot
+                        dispatch({
+                            type: 'WEB_CHAT/SEND_EVENT',
+                            payload: {
+                                name: 'webchat/join',
+                                value: {
+                                    userId: userId,
+                                    userName: userName,
+                                    accessToken: accessToken
+                                }
+                            }
+                        });
+                    }
+                    return next(action);
+                });
+
+                // Render the webchat
+                window.WebChat.renderWebChat(
+                    {
+                        directLine: directLine,
+                        styleOptions: styleOptions,
+                        store: store,
+                        userID: userId,
+                        username: userName
+                    },
+                    document.getElementById('webchat')
+                );
+
+                console.log('WebChat initialized successfully');
+                console.log('User:', userName);
+                console.log('User ID:', userId);
+
+            } catch (error) {
+                console.error('Failed to initialize WebChat:', error);
+                document.getElementById('webchat').innerHTML =
+                    `<div class="loading" style="color: red;">Error: ${error.message}</div>`;
+            }
+        })();
+    </script>
+</body>
+</html>

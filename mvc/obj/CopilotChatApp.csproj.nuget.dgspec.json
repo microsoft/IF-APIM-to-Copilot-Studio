@@ -1,0 +1,74 @@
+{
+  "format": 1,
+  "restore": {
+    "/Users/joshua/projects/microsoft/demos/apim-copilot-studio/dotnet/CopilotChatApp.csproj": {}
+  },
+  "projects": {
+    "/Users/joshua/projects/microsoft/demos/apim-copilot-studio/dotnet/CopilotChatApp.csproj": {
+      "version": "1.0.0",
+      "restore": {
+        "projectUniqueName": "/Users/joshua/projects/microsoft/demos/apim-copilot-studio/dotnet/CopilotChatApp.csproj",
+        "projectName": "CopilotChatApp",
+        "projectPath": "/Users/joshua/projects/microsoft/demos/apim-copilot-studio/dotnet/CopilotChatApp.csproj",
+        "packagesPath": "/Users/joshua/.nuget/packages/",
+        "outputPath": "/Users/joshua/projects/microsoft/demos/apim-copilot-studio/dotnet/obj/",
+        "projectStyle": "PackageReference",
+        "configFilePaths": [
+          "/Users/joshua/.nuget/NuGet/NuGet.Config"
+        ],
+        "originalTargetFrameworks": [
+          "net8.0"
+        ],
+        "sources": {
+          "https://api.nuget.org/v3/index.json": {}
+        },
+        "frameworks": {
+          "net8.0": {
+            "targetAlias": "net8.0",
+            "projectReferences": {}
+          }
+        },
+        "warningProperties": {
+          "warnAsError": [
+            "NU1605"
+          ]
+        }
+      },
+      "frameworks": {
+        "net8.0": {
+          "targetAlias": "net8.0",
+          "dependencies": {
+            "Microsoft.Identity.Web": {
+              "target": "Package",
+              "version": "[4.0.1, )"
+            },
+            "Microsoft.Identity.Web.UI": {
+              "target": "Package",
+              "version": "[4.0.1, )"
+            }
+          },
+          "imports": [
+            "net461",
+            "net462",
+            "net47",
+            "net471",
+            "net472",
+            "net48",
+            "net481"
+          ],
+          "assetTargetFallback": true,
+          "warn": true,
+          "frameworkReferences": {
+            "Microsoft.AspNetCore.App": {
+              "privateAssets": "none"
+            },
+            "Microsoft.NETCore.App": {
+              "privateAssets": "all"
+            }
+          },
+          "runtimeIdentifierGraphPath": "/usr/local/share/dotnet/sdk/8.0.100/PortableRuntimeIdentifierGraph.json"
+        }
+      }
+    }
+  }
+}
