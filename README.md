@@ -323,6 +323,7 @@ Each application requires similar configuration values. Here's what you'll need 
 ```
 apim-copilot-studio/
 ├── README.md                    # This file
+├── LICENSE.md                   # MIT License
 ├── APIM-SETUP.md                # Complete APIM setup guide
 ├── COPILOT-SETUP.md             # Copilot Studio configuration guide
 ├── .gitignore                   # Git ignore rules
@@ -419,7 +420,9 @@ This repository contains demonstration applications for educational purposes. Ea
 
 ## License
 
-This sample code is provided as-is for demonstration purposes.
+This project is licensed under the MIT License - see the [LICENSE.md](LICENSE.md) file for details.
+
+This sample code is provided as-is for demonstration and educational purposes.
 
 ## Support
 
