@@ -1,11 +1,12 @@
 # Copilot Studio Chat App (React)
 
-A React application that integrates Azure Entra ID authentication with Copilot Studio webchat via Direct Line channel.
+A React application that integrates Azure Entra ID authentication with Copilot Studio webchat via Azure API Management (APIM) and Direct Line channel.
 
 ## Features
 
 - Azure Entra ID (formerly Azure AD) authentication using MSAL
-- Copilot Studio webchat integration via Direct Line
+- Secure access through Azure API Management (APIM)
+- Copilot Studio webchat integration with SSO support
 - Single page application (no routing)
 - Clean, modern UI with Microsoft design patterns
 - Built with React 18 and Vite for fast development
@@ -18,11 +19,18 @@ Before running this application, you need:
    - An Azure subscription
    - A registered application in Azure Entra ID
    - Client ID and Tenant ID from your app registration
+   - API scope exposed: `api://YOUR_CLIENT_ID/access_as_user`
 
-2. **Copilot Studio Bot**
-   - A Copilot Studio bot
-   - Direct Line channel configured
-   - Direct Line secret key
+2. **Azure API Management (APIM)**
+   - An APIM instance configured with Copilot Studio API
+   - APIM endpoint URL (e.g., `https://your-apim.azure-api.net/bot`)
+   - APIM policies configured for JWT validation
+   - **📘 See [APIM-SETUP.md](../APIM-SETUP.md) for setup instructions**
+
+3. **Copilot Studio Bot**
+   - A Copilot Studio bot with Direct Line channel enabled
+   - Authentication configured with Azure AD for SSO
+   - **📘 See [COPILOT-SETUP.md](../COPILOT-SETUP.md) for setup instructions**
 
 ## Setup Instructions
 
@@ -41,13 +49,11 @@ Before running this application, you need:
    - **Application (client) ID**
    - **Directory (tenant) ID**
 
-### 2. Copilot Studio Configuration
+### 2. APIM and Copilot Studio Configuration
 
-1. Go to [Copilot Studio](https://copilotstudio.microsoft.com)
-2. Open your copilot
-3. Go to **Channels** > **Direct Line**
-4. Enable Direct Line channel
-5. Copy one of the **Secret keys**
+Follow the setup guides to configure:
+- **APIM**: See [APIM-SETUP.md](../APIM-SETUP.md) for complete APIM configuration
+- **Copilot Studio**: See [COPILOT-SETUP.md](../COPILOT-SETUP.md) for bot authentication setup
 
 ### 3. Application Configuration
 
@@ -59,9 +65,10 @@ export const config = {
     clientId: 'YOUR_CLIENT_ID',        // From Azure App Registration
     authority: 'https://login.microsoftonline.com/YOUR_TENANT_ID',
     redirectUri: 'http://localhost:5173', // Vite default port
+    scopes: ['api://YOUR_CLIENT_ID/access_as_user']  // API scopes for APIM
   },
-  copilotStudio: {
-    directLineSecret: 'YOUR_DIRECT_LINE_SECRET',  // From Copilot Studio
+  apim: {
+    endpoint: 'https://YOUR_APIM_NAME.azure-api.net/bot'  // APIM endpoint
   }
 };
 ```
@@ -69,7 +76,9 @@ export const config = {
 Replace:
 - `YOUR_CLIENT_ID` with your Azure app's client ID
 - `YOUR_TENANT_ID` with your Azure tenant ID
-- `YOUR_DIRECT_LINE_SECRET` with your Copilot Studio Direct Line secret
+- `YOUR_APIM_NAME` with your APIM instance name
+
+**Note**: Direct Line secret is no longer stored in the app - it's securely stored in APIM.
 
 ## Installation
 
@@ -143,14 +152,26 @@ src/
 
 ### WebChat Issues
 
-- Verify Direct Line secret is correct and active
+- Verify APIM endpoint is correct and accessible
+- Check that APIM policies are properly configured (see [APIM-SETUP.md](../APIM-SETUP.md))
+- Verify Direct Line secret is correctly stored in APIM Named Values
 - Check browser console for connection errors
 - Ensure your Copilot Studio bot is published
+- Verify JWT token is being sent in Authorization header
+
+### APIM Connection Issues
+
+- Check that APIM instance is running and accessible
+- Verify APIM endpoint URL is correct in config.ts
+- Ensure JWT validation policy in APIM is configured correctly
+- Check APIM logs for request failures
+- Verify token audience matches your Client ID
 
 ### CORS Errors
 
-- Direct Line should not have CORS issues as it's designed for web apps
-- If you encounter CORS errors, check your bot configuration
+- APIM handles CORS configuration - check APIM CORS policy
+- Ensure your origin (http://localhost:5173) is allowed in APIM
+- If you encounter CORS errors, check APIM policies and allowed origins
 
 ## Building for Production
 
@@ -172,7 +193,7 @@ The build artifacts will be stored in the `dist/` directory.
 
 1. Create a production configuration file or use environment variables
 2. Update Azure app registration with production redirect URI
-3. Use production Direct Line secrets
+3. Configure production APIM endpoint
 4. Never commit secrets to version control
 5. Consider using environment variables with `.env` files (see Vite documentation)
 
@@ -185,7 +206,7 @@ Create a `.env.local` file:
 ```
 VITE_AZURE_CLIENT_ID=your_client_id
 VITE_AZURE_TENANT_ID=your_tenant_id
-VITE_DIRECT_LINE_SECRET=your_secret
+VITE_APIM_ENDPOINT=https://your-apim.azure-api.net/bot
 ```
 
 Then update `src/config.ts` to use these:
@@ -196,9 +217,10 @@ export const config = {
     clientId: import.meta.env.VITE_AZURE_CLIENT_ID || 'YOUR_CLIENT_ID',
     authority: `https://login.microsoftonline.com/${import.meta.env.VITE_AZURE_TENANT_ID || 'YOUR_TENANT_ID'}`,
     redirectUri: window.location.origin,
+    scopes: ['api://YOUR_CLIENT_ID/access_as_user']
   },
-  copilotStudio: {
-    directLineSecret: import.meta.env.VITE_DIRECT_LINE_SECRET || 'YOUR_DIRECT_LINE_SECRET',
+  apim: {
+    endpoint: import.meta.env.VITE_APIM_ENDPOINT || 'https://YOUR_APIM_NAME.azure-api.net/bot'
   }
 };
 ```

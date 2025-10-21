@@ -1,10 +1,11 @@
 # Copilot Studio Chat - .NET Core Console Application
 
-This is a .NET Core console application that demonstrates how to integrate with Microsoft Copilot Studio using Azure AD authentication and Single Sign-On (SSO).
+This is a .NET Core console application that demonstrates how to integrate with Microsoft Copilot Studio using Azure AD authentication, Azure API Management (APIM), and Single Sign-On (SSO).
 
 ## Features
 
 - **Azure AD Authentication**: Users authenticate with Azure AD using MSAL (Microsoft Authentication Library)
+- **Secure Access via APIM**: Connects through Azure API Management for enhanced security
 - **Single Sign-On (SSO)**: Azure access tokens are passed to Copilot Studio for seamless authentication
 - **Interactive Chat Loop**: Continuous conversation with Copilot Studio until user types "exit"
 - **Context Preservation**: Conversation context is maintained throughout the session
@@ -13,8 +14,11 @@ This is a .NET Core console application that demonstrates how to integrate with 
 ## Prerequisites
 
 - [.NET 8.0 SDK](https://dotnet.microsoft.com/download) or later
-- An Azure AD application registration
-- A Copilot Studio bot with Direct Line channel configured
+- An Azure AD application registration with API scope exposed
+- Azure API Management (APIM) instance configured with Copilot Studio API
+  - **📘 See [APIM-SETUP.md](../APIM-SETUP.md) for setup instructions**
+- A Copilot Studio bot with Direct Line channel enabled and authentication configured
+  - **📘 See [COPILOT-SETUP.md](../COPILOT-SETUP.md) for setup instructions**
 
 ## Setup Instructions
 
@@ -33,12 +37,11 @@ This is a .NET Core console application that demonstrates how to integrate with 
    - Microsoft Graph > Delegated permissions > `User.Read`
 6. Grant admin consent for the permissions
 
-### 2. Copilot Studio Configuration
+### 2. APIM and Copilot Studio Configuration
 
-1. Open your Copilot Studio bot
-2. Go to **Settings** > **Channels**
-3. Add or configure the **Direct Line** channel
-4. Copy the **Secret key** (Direct Line Secret)
+Follow the setup guides to configure:
+- **APIM**: See [APIM-SETUP.md](../APIM-SETUP.md) for complete APIM configuration
+- **Copilot Studio**: See [COPILOT-SETUP.md](../COPILOT-SETUP.md) for bot authentication setup
 
 ### 3. Application Configuration
 
@@ -51,17 +54,19 @@ This is a .NET Core console application that demonstrates how to integrate with 
     "Instance": "https://login.microsoftonline.com/",
     "TenantId": "YOUR_TENANT_ID",
     "ClientId": "YOUR_CLIENT_ID",
-    "Scopes": [ "User.Read" ]
+    "Scopes": [ "api://YOUR_CLIENT_ID/access_as_user" ]
   },
-  "CopilotStudio": {
-    "DirectLineSecret": "YOUR_DIRECT_LINE_SECRET"
+  "Apim": {
+    "Endpoint": "https://YOUR_APIM_NAME.azure-api.net/bot"
   }
 }
 ```
 
 - **TenantId**: Your Azure AD tenant ID
 - **ClientId**: Your Azure AD application (client) ID
-- **DirectLineSecret**: Your Copilot Studio Direct Line secret key
+- **Endpoint**: Your APIM endpoint URL
+
+**Note**: Direct Line secret is no longer stored in the app - it's securely stored in APIM.
 
 ## Building and Running
 
@@ -161,10 +166,12 @@ Main application flow:
 ## How SSO Works
 
 1. User authenticates with Azure AD via MSAL
-2. An access token is obtained from Azure AD
-3. The access token is passed to Copilot Studio in the initial `webchat/join` event
-4. Copilot Studio uses this token to authenticate the user without requiring re-authentication
-5. The token is automatically refreshed when it expires (every ~5 minutes check)
+2. An access token (JWT) is obtained from Azure AD
+3. The application sends the JWT to APIM with each request
+4. APIM validates the JWT and extracts user information
+5. The access token is passed to Copilot Studio via APIM in the channelData
+6. Copilot Studio uses this token to authenticate the user without requiring re-authentication
+7. The token is automatically refreshed when it expires (every ~5 minutes check)
 
 ## Troubleshooting
 
@@ -180,9 +187,22 @@ Main application flow:
 ### Connection Issues
 
 - **Error: "Failed to connect to Copilot Studio"**
-  - Verify your Direct Line Secret is correct
+  - Verify your APIM endpoint is correct and accessible
+  - Check that APIM policies are properly configured (see [APIM-SETUP.md](../APIM-SETUP.md))
+  - Verify Direct Line secret is correctly stored in APIM Named Values
   - Ensure the Direct Line channel is enabled in Copilot Studio
   - Check your internet connection
+  - Verify JWT token is being acquired and sent to APIM
+
+### APIM Connection Issues
+
+- **Error: "APIM authentication failed"**
+  - Check that APIM instance is running and accessible
+  - Verify APIM endpoint URL is correct in appsettings.json
+  - Ensure JWT validation policy in APIM is configured correctly
+  - Check APIM logs for request failures
+  - Verify token audience matches your Client ID
+  - Ensure the application has the correct scopes configured
 
 ### No Bot Responses
 

@@ -1,11 +1,12 @@
 # Copilot Studio Chat App (.NET MVC)
 
-An ASP.NET Core MVC application that integrates Azure Entra ID authentication with Copilot Studio webchat via Direct Line channel.
+An ASP.NET Core MVC application that integrates Azure Entra ID authentication with Copilot Studio webchat via Azure API Management (APIM) and Direct Line channel.
 
 ## Features
 
 - Azure Entra ID (formerly Azure AD) authentication using Microsoft.Identity.Web
-- Copilot Studio webchat integration via Direct Line
+- Secure access through Azure API Management (APIM)
+- Copilot Studio webchat integration with SSO support
 - Single page application (no complex routing)
 - Clean, modern UI with Bootstrap
 - Built with ASP.NET Core 8.0 MVC
@@ -18,13 +19,20 @@ Before running this application, you need:
    - An Azure subscription
    - A registered application in Azure Entra ID
    - Client ID and Tenant ID from your app registration
+   - API scope exposed: `api://YOUR_CLIENT_ID/access_as_user`
 
-2. **Copilot Studio Bot**
-   - A Copilot Studio bot
-   - Direct Line channel configured
-   - Direct Line secret key
+2. **Azure API Management (APIM)**
+   - An APIM instance configured with Copilot Studio API
+   - APIM endpoint URL (e.g., `https://your-apim.azure-api.net/bot`)
+   - APIM policies configured for JWT validation
+   - **📘 See [APIM-SETUP.md](../APIM-SETUP.md) for setup instructions**
 
-3. **.NET 8.0 SDK**
+3. **Copilot Studio Bot**
+   - A Copilot Studio bot with Direct Line channel enabled
+   - Authentication configured with Azure AD for SSO
+   - **📘 See [COPILOT-SETUP.md](../COPILOT-SETUP.md) for setup instructions**
+
+4. **.NET 8.0 SDK**
    - Download from [dotnet.microsoft.com](https://dotnet.microsoft.com/download)
 
 ## Setup Instructions
@@ -45,13 +53,11 @@ Before running this application, you need:
    - **Application (client) ID**
    - **Directory (tenant) ID**
 
-### 2. Copilot Studio Configuration
+### 2. APIM and Copilot Studio Configuration
 
-1. Go to [Copilot Studio](https://copilotstudio.microsoft.com)
-2. Open your copilot
-3. Go to **Channels** > **Direct Line**
-4. Enable Direct Line channel
-5. Copy one of the **Secret keys**
+Follow the setup guides to configure:
+- **APIM**: See [APIM-SETUP.md](../APIM-SETUP.md) for complete APIM configuration
+- **Copilot Studio**: See [COPILOT-SETUP.md](../COPILOT-SETUP.md) for bot authentication setup
 
 ### 3. Application Configuration
 
@@ -63,10 +69,11 @@ Update the configuration file: `appsettings.json`
     "Instance": "https://login.microsoftonline.com/",
     "TenantId": "YOUR_TENANT_ID",
     "ClientId": "YOUR_CLIENT_ID",
-    "CallbackPath": "/signin-oidc"
+    "CallbackPath": "/signin-oidc",
+    "Scopes": "api://YOUR_CLIENT_ID/access_as_user"
   },
-  "CopilotStudio": {
-    "DirectLineSecret": "YOUR_DIRECT_LINE_SECRET"
+  "Apim": {
+    "Endpoint": "https://YOUR_APIM_NAME.azure-api.net/bot"
   }
 }
 ```
@@ -74,7 +81,9 @@ Update the configuration file: `appsettings.json`
 Replace:
 - `YOUR_TENANT_ID` with your Azure tenant ID
 - `YOUR_CLIENT_ID` with your Azure app's client ID
-- `YOUR_DIRECT_LINE_SECRET` with your Copilot Studio Direct Line secret
+- `YOUR_APIM_NAME` with your APIM instance name
+
+**Note**: Direct Line secret is no longer stored in the app - it's securely stored in APIM.
 
 **Important for Production:**
 - Never commit secrets to version control
@@ -89,7 +98,8 @@ Instead of modifying `appsettings.json`, use .NET User Secrets:
 dotnet user-secrets init
 dotnet user-secrets set "AzureAd:TenantId" "YOUR_TENANT_ID"
 dotnet user-secrets set "AzureAd:ClientId" "YOUR_CLIENT_ID"
-dotnet user-secrets set "CopilotStudio:DirectLineSecret" "YOUR_DIRECT_LINE_SECRET"
+dotnet user-secrets set "AzureAd:Scopes" "api://YOUR_CLIENT_ID/access_as_user"
+dotnet user-secrets set "Apim:Endpoint" "https://YOUR_APIM_NAME.azure-api.net/bot"
 ```
 
 ## Running the Application
@@ -160,9 +170,21 @@ If you see port conflicts:
 
 ### WebChat Issues
 
-- Verify Direct Line secret is correct and active
+- Verify APIM endpoint is correct and accessible
+- Check that APIM policies are properly configured (see [APIM-SETUP.md](../APIM-SETUP.md))
+- Verify Direct Line secret is correctly stored in APIM Named Values
 - Check browser console for connection errors
 - Ensure your Copilot Studio bot is published
+- Verify JWT token is being acquired and sent to APIM
+
+### APIM Connection Issues
+
+- Check that APIM instance is running and accessible
+- Verify APIM endpoint URL is correct in appsettings.json
+- Ensure JWT validation policy in APIM is configured correctly
+- Check APIM logs for request failures
+- Verify token audience matches your Client ID
+- Ensure the application has the correct scopes configured
 
 ### HTTPS Certificate Issues
 
@@ -185,10 +207,12 @@ The build artifacts will be in the `bin/Release/net8.0/publish/` directory.
 
 1. Use Azure Key Vault for secrets
 2. Update Azure app registration with production redirect URIs
-3. Use production Direct Line secrets
-4. Enable HTTPS
-5. Configure proper logging and monitoring
-6. Review security settings
+3. Configure production APIM endpoint
+4. Ensure APIM Direct Line secret is configured for production
+5. Enable HTTPS
+6. Configure proper logging and monitoring
+7. Review security settings
+8. Verify APIM policies are properly configured for production
 
 ## Using Azure Key Vault (Production)
 

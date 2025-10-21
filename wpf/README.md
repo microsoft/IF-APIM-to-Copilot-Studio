@@ -1,12 +1,13 @@
 # Copilot Studio Chat App (WPF)
 
-A Windows Presentation Foundation (WPF) application that integrates Azure Entra ID authentication with Copilot Studio webchat via Direct Line channel. This app uses **Windows Integrated Authentication** to automatically authenticate the current Windows user and pass their credentials to the chat bot for Single Sign-On (SSO).
+A Windows Presentation Foundation (WPF) application that integrates Azure Entra ID authentication with Copilot Studio webchat via Azure API Management (APIM) and Direct Line channel. This app uses **Windows Integrated Authentication** to automatically authenticate the current Windows user and pass their credentials to the chat bot for Single Sign-On (SSO).
 
 ## Features
 
 - Windows Integrated Authentication (automatic SSO with current Windows user)
 - Azure Entra ID token acquisition using MSAL
-- Copilot Studio webchat integration via Direct Line
+- Secure access through Azure API Management (APIM)
+- Copilot Studio webchat integration with SSO support
 - WebView2 for seamless browser-based chat experience
 - Token-based authentication passed to bot for SSO scenarios
 - Single window application with clean UI
@@ -25,17 +26,23 @@ Before running this application, you need:
    - A registered application in Azure Entra ID
    - Client ID and Tenant ID from your app registration
    - Configured as a **Public client application**
+   - API scope exposed: `api://YOUR_CLIENT_ID/access_as_user`
 
-3. **Copilot Studio Bot**
-   - A Copilot Studio bot
-   - Direct Line channel configured
-   - Direct Line secret key
-   - (Optional) Bot configured to accept tokens for SSO
+3. **Azure API Management (APIM)**
+   - An APIM instance configured with Copilot Studio API
+   - APIM endpoint URL (e.g., `https://your-apim.azure-api.net/bot`)
+   - APIM policies configured for JWT validation
+   - **📘 See [APIM-SETUP.md](../APIM-SETUP.md) for setup instructions**
 
-4. **.NET 8.0 SDK**
+4. **Copilot Studio Bot**
+   - A Copilot Studio bot with Direct Line channel enabled
+   - Authentication configured with Azure AD for SSO
+   - **📘 See [COPILOT-SETUP.md](../COPILOT-SETUP.md) for setup instructions**
+
+5. **.NET 8.0 SDK**
    - Download from [dotnet.microsoft.com](https://dotnet.microsoft.com/download)
 
-5. **WebView2 Runtime**
+6. **WebView2 Runtime**
    - Usually pre-installed on Windows 10/11
    - Download from [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)
 
@@ -47,8 +54,9 @@ This application demonstrates a complete SSO flow:
 2. **Token Acquisition**: Uses MSAL to acquire an Azure AD token for the Windows user
 3. **Silent Authentication**: Attempts silent token acquisition first (no UI)
 4. **Interactive Fallback**: Falls back to interactive login if silent auth fails
-5. **Token Passing**: Passes the acquired access token to the bot via Direct Line
-6. **Bot SSO**: Bot can validate the token and identify the user without additional login
+5. **APIM Gateway**: Sends the token to APIM which validates the JWT
+6. **Token Passing**: APIM passes the token to Copilot Studio via Direct Line
+7. **Bot SSO**: Bot receives the token and identifies the user without additional login
 
 ## Setup Instructions
 
@@ -73,24 +81,13 @@ This application demonstrates a complete SSO flow:
    - Ensure `User.Read` permission is granted
    - Add any additional permissions your bot requires
 
-### 2. Copilot Studio Configuration
+### 2. APIM and Copilot Studio Configuration
 
-1. Go to [Copilot Studio](https://copilotstudio.microsoft.com)
-2. Open your copilot
-3. Go to **Channels** > **Direct Line**
-4. Enable Direct Line channel
-5. Copy one of the **Secret keys**
+Follow the setup guides to configure:
+- **APIM**: See [APIM-SETUP.md](../APIM-SETUP.md) for complete APIM configuration
+- **Copilot Studio**: See [COPILOT-SETUP.md](../COPILOT-SETUP.md) for bot authentication setup and SSO configuration
 
-### 3. (Optional) Configure Bot for SSO
-
-To enable full SSO in your bot:
-
-1. In Copilot Studio, go to **Settings** > **Security**
-2. Configure **Authentication** with your Azure AD app
-3. Set up the bot to validate incoming tokens
-4. The bot can then access user information without additional prompts
-
-### 4. Application Configuration
+### 3. Application Configuration
 
 Update the configuration file: `appsettings.json`
 
@@ -100,11 +97,10 @@ Update the configuration file: `appsettings.json`
     "Instance": "https://login.microsoftonline.com/",
     "TenantId": "YOUR_TENANT_ID",
     "ClientId": "YOUR_CLIENT_ID",
-    "Scopes": [ "User.Read" ]
+    "Scopes": [ "api://YOUR_CLIENT_ID/access_as_user" ]
   },
-  "CopilotStudio": {
-    "DirectLineSecret": "YOUR_DIRECT_LINE_SECRET",
-    "BotId": "YOUR_BOT_ID"
+  "Apim": {
+    "Endpoint": "https://YOUR_APIM_NAME.azure-api.net/bot"
   }
 }
 ```
@@ -112,8 +108,9 @@ Update the configuration file: `appsettings.json`
 Replace:
 - `YOUR_TENANT_ID` with your Azure tenant ID
 - `YOUR_CLIENT_ID` with your Azure app's client ID
-- `YOUR_DIRECT_LINE_SECRET` with your Copilot Studio Direct Line secret
-- `YOUR_BOT_ID` with your bot's ID (optional, for reference)
+- `YOUR_APIM_NAME` with your APIM instance name
+
+**Note**: Direct Line secret is no longer stored in the app - it's securely stored in APIM.
 
 **Security Note**: For production, consider encrypting the appsettings.json or using secure configuration methods.
 
@@ -232,10 +229,25 @@ CopilotChatApp/
 **Problem**: Chat doesn't load or shows connection errors
 
 **Solutions**:
-- Verify Direct Line secret is correct and active
+- Verify APIM endpoint is correct and accessible
+- Check that APIM policies are properly configured (see [APIM-SETUP.md](../APIM-SETUP.md))
+- Verify Direct Line secret is correctly stored in APIM Named Values
 - Check internet connectivity
 - Ensure the bot is published in Copilot Studio
 - Check browser console in WebView2 (if you add DevTools)
+- Verify JWT token is being acquired and sent to APIM
+
+### APIM Connection Issues
+
+**Problem**: Cannot connect to APIM or authentication fails
+
+**Solutions**:
+- Check that APIM instance is running and accessible
+- Verify APIM endpoint URL is correct in appsettings.json
+- Ensure JWT validation policy in APIM is configured correctly
+- Check APIM logs for request failures
+- Verify token audience matches your Client ID
+- Ensure the application has the correct scopes configured
 
 ### Token Expiration
 
