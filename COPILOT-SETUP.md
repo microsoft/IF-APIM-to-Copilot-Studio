@@ -196,7 +196,7 @@ Depending on which approach you chose, here's how to access user information in 
 
 2. If you need to access channelData (for email, tenant ID):
    - Create a global variable for user email
-   - Use Power Fx to parse: `Activity.Value.channelData.userPrincipalName`
+   - Use Power Fx to parse: `Activity.ChannelData.userPrincipalName`
    - Note: You may need to use "Parse value" in Variable Management for complex channelData access
 
 3. Use these global variables throughout your bot:
