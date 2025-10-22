@@ -161,6 +161,7 @@ Go to **All operations** policy editor and add this inbound policy:
                 <origin>http://localhost:5173</origin> <!-- React/Vite -->
                 <origin>https://localhost:7000</origin> <!-- MVC HTTPS -->
                 <origin>http://localhost:5000</origin> <!-- MVC HTTP -->
+                <origin>https://wpf-app.local</origin> <!-- WPF App -->
                 <!-- Add your production domains here -->
             </allowed-origins>
             <allowed-methods>
@@ -288,7 +289,8 @@ Go to **All operations** policy editor and add this inbound policy:
                         "http://localhost:4200",
                         "http://localhost:5173",
                         "https://localhost:7000",
-                        "http://localhost:5000"
+                        "http://localhost:5000",
+                        "https://wpf-app.local"
                     };
                     return allowedOrigins.Contains(origin) ? origin : allowedOrigins[0];
                 }</value>
@@ -820,3 +822,4 @@ Restrict access to specific IP addresses:
 - [Entra ID Documentation](https://docs.microsoft.com/azure/active-directory/)
 - [Bot Framework Documentation](https://docs.microsoft.com/azure/bot-service/)
 - [Copilot Studio Documentation](https://docs.microsoft.com/power-virtual-agents/)
+
