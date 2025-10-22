@@ -1,3 +1,13 @@
+/**
+ * Header Component
+ *
+ * Displays the application header with authentication controls.
+ * - Shows "Sign in with Microsoft" button for unauthenticated users
+ * - Shows user name and "Logout" button for authenticated users
+ *
+ * Uses redirect-based authentication flow (not popup) for better UX.
+ */
+
 import { useMsal } from '@azure/msal-react';
 import { loginRequest } from '../authConfig';
 import './Header.css';
@@ -7,14 +17,22 @@ const Header = () => {
   const isAuthenticated = accounts.length > 0;
   const userName = isAuthenticated ? (accounts[0].name || accounts[0].username) : null;
 
+  /**
+   * Initiates Azure AD login via redirect.
+   * User is redirected to Azure AD login page, then back to the app.
+   */
   const handleLogin = () => {
-    instance.loginPopup(loginRequest).catch((error) => {
+    instance.loginRedirect(loginRequest).catch((error) => {
       console.error('Login failed:', error);
     });
   };
 
+  /**
+   * Logs out the user via redirect.
+   * User is redirected to Azure AD logout page, then back to the app.
+   */
   const handleLogout = () => {
-    instance.logoutPopup().catch((error) => {
+    instance.logoutRedirect().catch((error) => {
       console.error('Logout failed:', error);
     });
   };

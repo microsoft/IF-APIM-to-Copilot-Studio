@@ -4,12 +4,16 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Copilot Studio Chat</title>
+    <title>Copilot Studio Chat - React Demo</title>
 
-    <!-- Bot Framework WebChat CSS -->
-    <link href="https://cdn.botframework.com/botframework-webchat/latest/botframework-webchat-minimal.css" rel="stylesheet" />
+    <!--
+      Bot Framework WebChat SDK
+      Loads the WebChat JavaScript SDK from Microsoft's CDN.
+      This provides the WebChat UI components and Direct Line API client.
 
-    <!-- Bot Framework WebChat JS -->
+      Using 'latest' always gets the most recent stable version.
+      For production, consider pinning to a specific version (e.g., /4.15.0/).
+    -->
     <script crossorigin="anonymous" src="https://cdn.botframework.com/botframework-webchat/latest/webchat.js"></script>
   </head>
   <body>

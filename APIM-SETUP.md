@@ -231,9 +231,9 @@ Go to **All operations** policy editor and add this inbound policy:
             renewal-period="60"
             counter-key="@((string)context.Variables["user-id"])" />
 
-        <!-- Global throttling (1000 requests per hour) -->
+        <!-- Global throttling (10000 requests per hour) -->
         <quota-by-key
-            calls="1000"
+            calls="10000"
             renewal-period="3600"
             counter-key="@((string)context.Variables["user-id"])" />
 
