@@ -60,11 +60,11 @@ You have two options for handling user identity in Copilot Studio when using API
 **Accessing User Information in Your Bot**:
 - In the **On Conversation Start** system topic, create global variables:
   ```
-  Set Global Variable: Bot.UserName = Activity.From.Name
-  Set Global Variable: Bot.UserId = Activity.From.Id
+  Set Global Variable: Global.UserName = Activity.From.Name
+  Set Global Variable: Global.UserId = Activity.From.Id
   ```
-- Access `Activity.Value.channelData.userPrincipalName` for user's email (passed by APIM)
-- Access `Activity.Value.channelData.tenantId` for Azure AD tenant ID (passed by APIM)
+- Access `Activity.ChannelData.userPrincipalName` for user's email (passed by APIM)
+- Access `Activity.ChannelData.tenantId` for Azure AD tenant ID (passed by APIM)
 - Use these global variables throughout your bot topics
 
 **Pros**:

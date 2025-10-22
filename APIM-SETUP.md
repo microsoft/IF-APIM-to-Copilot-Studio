@@ -294,7 +294,43 @@ Go to **All operations** policy editor and add this inbound policy:
 
 **Important**: Replace `YOUR_TENANT_ID` and `YOUR_CLIENT_ID` with your actual values.
 
-### 4.2 Send Activity Operation Policy (Required for User Identity)
+### 4.2 Start Conversation Operation Policy (Set Default User)
+
+For the "Start Conversation" operation, add this inbound policy to set the default user for the conversation.
+
+**This policy ensures user identity is established from the very start of the conversation.**
+
+```xml
+<policies>
+    <inbound>
+        <base />
+
+        <!-- Set default user for the conversation -->
+        <set-body>@{
+            var jwt = (Jwt)context.Variables["validated-jwt"];
+
+            // Create request body with user identity
+            var body = new JObject();
+            body["user"] = new JObject();
+            body["user"]["id"] = jwt.Claims.GetValueOrDefault("oid", "unknown");
+            body["user"]["name"] = jwt.Claims.GetValueOrDefault("name", "User");
+
+            return body.ToString();
+        }</set-body>
+    </inbound>
+</policies>
+```
+
+**What this policy does**:
+- Creates a request body with a `user` object containing:
+  - `id`: User's Azure AD object ID (from `oid` claim)
+  - `name`: User's display name (from `name` claim)
+- Sets this as the default user for the entire Direct Line conversation
+- This ensures Copilot Studio knows the user identity from the very beginning
+
+**Note**: This policy sets the default user at the conversation level. The Send Activity policy (below) reinforces this identity on each message.
+
+### 4.3 Send Activity Operation Policy (Required for User Identity)
 
 For the "Send Activity" operation, add this inbound policy to pass user identity to Copilot Studio.
 
@@ -400,9 +436,31 @@ Ensure all redirect URIs are configured:
 - Platform: Mobile and desktop applications
 - URI: `http://localhost`
 
-### 5.3 Grant API Permissions (Optional)
+### 5.3 Grant Default API Permissions
 
-If your bot needs to call Microsoft Graph on behalf of users:
+Configure permissions from all users.  
+(NOTE: An administrator may be required to do this.)
+
+1. Go to **API permissions**
+2. Click **+ Add a permission**
+3. Select the **APIs my organization uses** tab
+4. Enter the Client Id of the current App Registration and select it
+5. Under **Permissions**, select **access_as_user**
+6. Click **Add permission**
+7. Click **Grant admin content**
+8. Now, in the **API / Permissions** list, click on **access_as_user**
+9. Copy the URL (first box) (e.g., `api://your_client_id/access_as_user`)
+10. Open a shell/cmd prompt (must have Azure CLI installed), enter the following:
+
+    ```bash
+    az login --use-device-code --tenant "your_tenant_id" --scope "api://your_client_id/access_as_user"
+    ```
+
+    This will open a prompt for you to authenticate along with a dialog box asking to grant permissions to the API. Grant consent, and make sure you check the box to grant consent for your entire organization.
+
+### 5.4 Grant Additional API Permissions (Optional)
+
+If your bot needs to call additional Microsoft Graph permissions on behalf of users:
 
 1. Go to **API permissions**
 2. Click **+ Add a permission**
@@ -433,7 +491,6 @@ curl -X POST \
   -H "Content-Type: application/json" \
   -d '{
     "type": "message",
-    "from": { "id": "user1" },
     "text": "Hello bot!"
   }'
 
@@ -610,13 +667,17 @@ Restrict access to specific IP addresses:
 
 ## Next Steps
 
-1. ✅ Configure APIM with policies from this guide (especially the Send Activity policy in Step 4.2)
+1. ✅ Configure APIM with policies from this guide:
+   - **Step 4.1**: All Operations policy (JWT validation, rate limiting)
+   - **Step 4.2**: Start Conversation policy (set default user) - **CRITICAL**
+   - **Step 4.3**: Send Activity policy (pass user identity in each message) - **CRITICAL**
 2. ✅ **Choose and configure Copilot Studio authentication approach** - See [COPILOT-SETUP.md](./COPILOT-SETUP.md)
    - Approach 1 (Recommended): No Authentication - user identity passed via `from.id` and `from.name`
    - Approach 2 (Advanced): Manual Authentication - full SSO with token exchange
 3. ✅ Update all 5 demo applications with APIM endpoint
 4. ✅ Test user identity flow end-to-end
-   - Verify user is recognized by bot (bot greets user by name)
+   - Verify user is recognized by bot from the start (bot has user.id and user.name when On Conversation Start fires)
+   - Verify bot greets user by name in first interaction
    - Approach 2 only: Verify no second login prompt appears (SSO works!)
 5. ✅ Monitor usage in Application Insights
 6. ✅ Fine-tune rate limits and quotas based on usage
