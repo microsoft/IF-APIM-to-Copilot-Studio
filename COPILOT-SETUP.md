@@ -1,15 +1,17 @@
-# Copilot Studio Setup for APIM with SSO
+# Copilot Studio Setup for APIM Integration
 
-This guide provides complete instructions for configuring Microsoft Copilot Studio to receive authenticated requests from Azure API Management (APIM) and handle Single Sign-On (SSO) tokens.
+This guide provides complete instructions for configuring Microsoft Copilot Studio to receive authenticated requests from Azure API Management (APIM) and handle user identity.
 
 ## Overview
 
 When using APIM as a gateway, your Copilot Studio bot receives user requests that include:
-- **User Identity**: Extracted from JWT tokens by APIM
-- **SSO Tokens**: OAuth access tokens passed through for authentication
-- **User Context**: User ID, name, email, and other claims
+- **User Identity**: Extracted from JWT tokens by APIM and passed via `Activity.From.Id` and `Activity.From.Name`
+- **User Context**: User ID, name, email, and other claims from channelData
+- **Optional SSO Tokens**: OAuth access tokens for advanced scenarios
 
-This guide covers how to configure Copilot Studio to accept and utilize this authenticated information.
+This guide covers two approaches for integrating Copilot Studio with APIM:
+- **Approach 1 (Recommended for most scenarios)**: No Authentication - User identity passed via Direct Line Activity
+- **Approach 2 (Advanced SSO scenarios)**: Manual Authentication with token exchange
 
 ## Prerequisites
 
@@ -39,154 +41,225 @@ This guide covers how to configure Copilot Studio to accept and utilize this aut
 - Rotate secrets regularly for security
 - You can have up to 2 active secrets to allow for rotation without downtime
 
-## Step 2: Configure Authentication in Copilot Studio
+## Step 2: Choose Your Authentication Approach
 
-To enable SSO and accept authenticated tokens from APIM, you need to configure authentication in your Copilot Studio bot.
+You have two options for handling user identity in Copilot Studio when using APIM:
 
-### 2.1 Enable Manual Authentication
+### Approach 1: No Authentication (Recommended)
+
+**Best for**: Most scenarios where user identity needs to be passed from APIM to Copilot Studio
+
+**How it works**:
+- APIM validates the user's JWT token
+- APIM extracts user information (ID, name, email) from the JWT
+- APIM passes user identity to Copilot Studio via `Activity.From.Id` and `Activity.From.Name` in the Direct Line API call
+- Copilot Studio accesses user identity via system variables (`Activity.From.Name`) without requiring separate authentication
+
+**Configuration**:
+1. In Copilot Studio, go to **Settings** > **Security** > **Authentication**
+2. Select **No authentication**
+3. Click **Save**
+
+**Accessing User Information in Your Bot**:
+- In the **On Conversation Start** system topic, create global variables:
+  ```
+  Set Global Variable: Bot.UserName = Activity.From.Name
+  Set Global Variable: Bot.UserId = Activity.From.Id
+  ```
+- Access `Activity.Value.channelData.userPrincipalName` for user's email (passed by APIM)
+- Access `Activity.Value.channelData.tenantId` for Azure AD tenant ID (passed by APIM)
+- Use these global variables throughout your bot topics
+
+**Pros**:
+- ✅ Simpler setup - no authentication configuration needed in Copilot Studio
+- ✅ User identity automatically available from APIM
+- ✅ No login prompts for users
+- ✅ Works for most common scenarios
+
+**Cons**:
+- ❌ Cannot use `User.AccessToken` variable for calling Microsoft Graph APIs
+- ❌ Cannot leverage Copilot Studio's built-in authentication actions
+
+**When to use**: Use this approach when you only need to identify who the user is and don't need to call Microsoft Graph APIs on behalf of the user from within Copilot Studio.
+
+---
+
+### Approach 2: Manual Authentication with SSO (Advanced)
+
+**Best for**: Advanced scenarios where the bot needs to call Microsoft Graph APIs on behalf of the user
+
+**How it works**:
+- APIM validates the user's JWT token
+- APIM passes both user identity AND the access token to Copilot Studio via `channelData.oauthAccessToken`
+- Copilot Studio is configured with manual authentication (Azure Entra ID)
+- Token exchange allows SSO - user doesn't see a login prompt
+- Bot can use `User.AccessToken` variable to call Microsoft Graph APIs
+
+**Configuration**:
+
+#### 2.1 Enable Manual Authentication
 
 1. In your Copilot Studio bot, go to **Settings** > **Security** > **Authentication**
-2. Select **Authenticate manually (with Microsoft Entra ID)**
-3. Click **Add authentication**
+2. Select **Authenticate manually**
 
-### 2.2 Configure Azure AD Authentication
+#### 2.2 Configure Azure AD Authentication
 
-Configure the authentication settings:
+Choose one of the following options:
 
-#### Service Provider
-- **Service provider**: Select **Azure Active Directory V2**
+**Option A - Federated Credentials (Recommended)**:
+- **Service provider**: Select **Microsoft Entra ID V2 with federated credentials**
+- **Client ID**: Enter your Azure AD app registration Client ID
+- Copy the returned **Federated credential issuer** and **value**
+- In Azure Portal, go to your App Registration > **Certificates & secrets** > **Federated credentials** > **Add credential**
+- Paste the issuer and value from Copilot Studio
+- **Scopes**: Enter `profile openid User.Read` (add additional scopes as needed)
 
-#### Azure AD Settings
+**Option B - Client Secrets**:
+- **Service provider**: Select **Microsoft Entra ID V2 with client secrets**
+- **Client ID**: Enter your Azure AD app registration Client ID
+- **Client secret**: Enter a client secret from Azure Portal > App Registration > **Certificates & secrets**
+- **Scopes**: Enter `profile openid User.Read` (add additional scopes as needed)
 
-1. **Client ID**:
-   - Enter your Azure AD app registration **Client ID**
-   - This is the same Client ID used in your applications
+3. Click **Save**
 
-2. **Client Secret**:
-   - Go to Azure Portal > Your App Registration > **Certificates & secrets**
-   - Create a new **Client secret**
-   - Copy the **Value** (not the Secret ID)
-   - Paste it into Copilot Studio
-   - **Important**: Save this secret securely; you can't view it again
+#### 2.3 Azure Portal Configuration
 
-3. **Tenant ID**:
-   - Enter your Azure AD **Tenant ID**
-   - Found in Azure Portal > Azure Active Directory > Overview
+1. Go to Azure Portal > Your App Registration
+2. Under **Authentication**, add redirect URI: `https://token.botframework.com/.auth/web/redirect`
+3. Select both **Access tokens** and **ID tokens** checkboxes
+4. Under **API permissions**, grant admin consent for Microsoft Graph permissions
+5. Ensure `openid`, `profile`, and any required Microsoft Graph permissions are added
 
-4. **Scopes**:
-   - Enter the scopes your bot needs to access on behalf of users
-   - Common scopes:
-     ```
-     openid profile User.Read
-     ```
-   - Add additional scopes if your bot needs to access other Microsoft Graph APIs:
-     ```
-     openid profile User.Read Mail.Read Calendars.Read
-     ```
+#### 2.4 Test Authentication
 
-#### Token Exchange URL (Optional)
-- Leave blank unless you're using token exchange
-- For most scenarios with APIM, this is not required
+1. In Copilot Studio, test the bot in the Test canvas
+2. You should see an authentication prompt (this will be bypassed with SSO when using APIM)
+3. Sign in and verify the connection works
 
-### 2.3 Connection Name
+**Accessing User Information and Token**:
+- Add an **Authenticate** node to your topics (under **Call an action** > **Authenticate**)
+- Access `User.DisplayName`, `User.Id`, and `User.IsLoggedIn` variables
+- Access `User.AccessToken` to call Microsoft Graph APIs via Power Automate flows
 
-After saving, Copilot Studio will generate a **Connection Name** (e.g., `oauth2-auth-code`).
+**Pros**:
+- ✅ Full SSO support with token exchange
+- ✅ Access to `User.AccessToken` for Microsoft Graph API calls
+- ✅ Built-in authentication actions and variables
 
-**Important**: Note this connection name - it must match what's used in your APIM policies and application code.
+**Cons**:
+- ❌ More complex setup required
+- ❌ Requires Azure AD app registration configuration
+- ❌ Need to manage client secrets or federated credentials
 
-### 2.4 Test Authentication
+**When to use**: Use this approach when your bot needs to call Microsoft Graph APIs (read email, calendar, files, etc.) on behalf of the user.
 
-1. Click **Test your connection**
-2. You'll be prompted to sign in with Azure AD
-3. Grant the requested permissions
-4. Verify the connection succeeds
+---
 
-## Step 3: Configure Bot to Handle SSO Tokens
+## Step 3: Configure User Identity Passthrough from APIM
 
-### 3.1 Understanding Token Flow
+Ensure your APIM policy is configured to pass user identity to Copilot Studio. See [APIM-SETUP.md](./APIM-SETUP.md) for the complete APIM policy configuration.
 
-When a user interacts with your bot through APIM:
+**Key requirements for both approaches**:
 
-1. User authenticates with Azure AD in the application
-2. Application sends JWT token to APIM
-3. APIM validates token and forwards request to Direct Line
-4. **APIM injects the user's access token into the activity's `channelData`**
-5. Copilot Studio receives the activity with the token
-6. Bot can use the token to authenticate the user automatically
+The APIM "Send Activity" operation policy must:
+1. Extract user information from the validated JWT token
+2. Set `from.id` to the user's Azure AD object ID (`oid` claim)
+3. Set `from.name` to the user's display name (`name` claim)
+4. Pass additional user context via `channelData`
 
-### 3.2 Create an Authentication Topic
+**For Approach 1 (No Authentication)**:
+```xml
+body["from"]["id"] = jwt.Claims.GetValueOrDefault("oid", "unknown");
+body["from"]["name"] = jwt.Claims.GetValueOrDefault("name", "User");
+body["channelData"]["userPrincipalName"] = jwt.Claims.GetValueOrDefault("preferred_username", "");
+body["channelData"]["tenantId"] = jwt.Claims.GetValueOrDefault("tid", "");
+```
 
-To handle the SSO token, create a topic in Copilot Studio:
+**For Approach 2 (Manual Authentication)**:
+In addition to the above, also pass the access token:
+```xml
+body["channelData"]["oauthAccessToken"] = (string)context.Variables["user-token"];
+```
 
-1. In Copilot Studio, go to **Topics**
-2. Create a new topic called **"SSO Authentication"**
-3. Set the trigger to **System** > **On Conversation Start** (or handle it in your greeting topic)
+This enables SSO and prevents the login prompt from appearing.
 
-### 3.3 Use Pre-Built Authentication
+## Step 4: Implement User Identification in Your Bot Topics
 
-Copilot Studio provides built-in authentication handling:
+Depending on which approach you chose, here's how to access user information in your bot:
 
-1. In your topic, add an **Authentication** node:
+### For Approach 1 (No Authentication):
+
+**In the "On Conversation Start" system topic**:
+
+1. Create global variables to store user identity:
+   ```
+   Set Variable: Global.UserName = Activity.From.Name
+   Set Variable: Global.UserId = Activity.From.Id
+   ```
+
+2. If you need to access channelData (for email, tenant ID):
+   - Create a global variable for user email
+   - Use Power Fx to parse: `Activity.Value.channelData.userPrincipalName`
+   - Note: You may need to use "Parse value" in Variable Management for complex channelData access
+
+3. Use these global variables throughout your bot:
+   ```
+   Message: "Welcome back, {Global.UserName}!"
+   Message: "Your user ID is {Global.UserId}"
+   ```
+
+**Example On Conversation Start Topic**:
+```
+[System] On Conversation Start
+  ├─ Set Variable: Global.UserName = Activity.From.Name
+  ├─ Set Variable: Global.UserId = Activity.From.Id
+  └─ Message: "Hi {Global.UserName}, how can I help you today?"
+```
+
+### For Approach 2 (Manual Authentication):
+
+**Add authentication to your topics**:
+
+1. In your topic, add an **Authenticate** node:
    - Click **+ Add node**
    - Select **Call an action** > **Authenticate**
-   - Select your authentication connection
 
-2. Configure the authentication:
-   - **Connection**: Select the connection you created (e.g., `oauth2-auth-code`)
-   - **Variable**: This will store the authentication result
+2. The authentication node will:
+   - Check for token in `channelData.oauthAccessToken` (passed by APIM)
+   - If valid token exists, skip login prompt (SSO!)
+   - If no token, prompt user to authenticate
 
-3. The authentication node will:
-   - Check if a valid token is in `channelData.oauthAccessToken`
-   - If token exists and is valid, skip the login prompt (SSO!)
-   - If no token, prompt the user to log in
-   - Store the result in the variable you specified
+3. After authentication, access built-in variables:
+   - `User.DisplayName` - User's display name
+   - `User.Id` - User's ID from identity provider
+   - `User.AccessToken` - Token for calling Microsoft Graph APIs
+   - `User.IsLoggedIn` - Boolean indicating authentication status
 
-### 3.4 Skip Manual Login with SSO
-
-To properly handle SSO tokens from APIM, you may need to customize the authentication flow:
-
-**Option A: Using Power Automate Flow**
-
-Create a Power Automate flow to validate the token from channelData:
-
+**Example Topic with Authentication**:
 ```
-1. Trigger: When a new message is received
-2. Parse the channelData to extract oauthAccessToken
-3. Validate the token (call Microsoft Graph /me endpoint)
-4. If valid, set a topic variable to indicate the user is authenticated
-5. If invalid, fall back to standard authentication
+[Custom Topic]
+  ├─ Authenticate (Call an action)
+  │  └─ Success path
+  │     ├─ Message: "Welcome {User.DisplayName}!"
+  │     └─ [Continue with authenticated actions]
+  └─ Failure path
+     └─ Message: "Authentication failed. Please try again."
 ```
 
-**Option B: Using System Topics**
+**Calling Microsoft Graph APIs**:
 
-1. Edit the **Greeting** or **On Conversation Start** topic
-2. Add a condition to check for the token:
-   ```
-   If Activity.Value.channelData.oauthAccessToken is not blank
-   Then: Set IsAuthenticated = true
-   Else: Trigger authentication
-   ```
+Use the `User.AccessToken` variable in Power Automate flows:
+1. Create a Power Automate flow
+2. Add HTTP action
+3. Set Authorization header: `Bearer {User.AccessToken}`
+4. Call Microsoft Graph endpoint (e.g., `https://graph.microsoft.com/v1.0/me`)
+5. Return results to Copilot Studio
 
-### 3.5 Access User Information
+## Step 5: Configure API Permissions (For Approach 2 Only)
 
-Once authenticated, you can access user information:
+**Note**: This step is only required if you chose Approach 2 (Manual Authentication) and your bot needs to access Microsoft Graph APIs.
 
-**From the token**:
-- User ID: Available in the authentication result
-- User email: Available in the authentication result
-- User name: Available in the authentication result
-
-**From channelData** (passed by APIM):
-- `Activity.Value.channelData.userPrincipalName` - User's email
-- `Activity.Value.channelData.tenantId` - Azure AD tenant ID
-- `Activity.From.Id` - User ID (set by APIM from JWT `oid` claim)
-- `Activity.From.Name` - User display name (set by APIM from JWT `name` claim)
-
-## Step 4: Configure API Permissions (If Needed)
-
-If your bot needs to access Microsoft Graph APIs on behalf of users:
-
-### 4.1 Add API Permissions
+### 5.1 Add API Permissions
 
 1. Go to Azure Portal > Your App Registration
 2. Navigate to **API permissions**
@@ -198,7 +271,7 @@ If your bot needs to access Microsoft Graph APIs on behalf of users:
    - `Calendars.Read` - Read user's calendar
    - etc.
 
-### 4.2 Grant Admin Consent
+### 5.2 Grant Admin Consent
 
 1. In the **API permissions** blade
 2. Click **Grant admin consent for [Your Organization]**
@@ -206,61 +279,73 @@ If your bot needs to access Microsoft Graph APIs on behalf of users:
 
 **Note**: Admin consent is required for organization-wide access. Without it, each user will be prompted to consent individually.
 
-## Step 5: Test SSO Flow End-to-End
+## Step 6: Test User Identity Flow End-to-End
 
-### 5.1 Testing Checklist
+### 6.1 Testing Checklist
 
-1. **APIM Configuration**:
-   - ✅ Direct Line secret stored in APIM Named Values
-   - ✅ APIM policies configured to validate JWT
-   - ✅ APIM policies inject token into channelData
+**For Approach 1 (No Authentication)**:
+- ✅ Direct Line channel enabled in Copilot Studio
+- ✅ Authentication set to "No authentication"
+- ✅ APIM policies configured to validate JWT
+- ✅ APIM policies set `from.id` and `from.name` in activities
+- ✅ APIM policies inject user context into `channelData`
+- ✅ Bot topics access `Activity.From.Name` and create global variables
+- ✅ Application authenticates users with Azure AD
+- ✅ Application sends JWT token to APIM
 
-2. **Copilot Studio Configuration**:
-   - ✅ Direct Line channel enabled
-   - ✅ Authentication configured with Azure AD
-   - ✅ Connection name matches APIM/app configuration
-   - ✅ Authentication topic created
+**For Approach 2 (Manual Authentication)**:
+- ✅ Direct Line channel enabled in Copilot Studio
+- ✅ Manual authentication configured with Azure AD
+- ✅ APIM policies configured to validate JWT
+- ✅ APIM policies set `from.id`, `from.name`, AND `channelData.oauthAccessToken`
+- ✅ Authentication node added to bot topics
+- ✅ Microsoft Graph API permissions granted (if needed)
+- ✅ Application authenticates users with Azure AD
+- ✅ Application sends JWT token to APIM
 
-3. **Application Configuration**:
-   - ✅ App requests correct scopes
-   - ✅ App sends token to APIM
-   - ✅ App includes token in channelData
-
-### 5.2 Test the Flow
+### 6.2 Test the Flow
 
 1. **Start your application** (any of the 5 demos)
-2. **Authenticate with Azure AD** - you'll see the login prompt
+2. **Authenticate with Azure AD** - you'll see the login prompt in the app
 3. **Start chatting** with the bot
-4. **Verify SSO**:
-   - You should NOT see a second login prompt from the bot
-   - The bot should recognize you immediately
-   - Check bot responses for personalization (if implemented)
+4. **Verify user identity is recognized**:
+   - **Approach 1**: Bot should greet you by name immediately (e.g., "Hi John Doe!")
+   - **Approach 2**: You should NOT see a second login prompt from the bot (SSO works!)
+   - The bot should have access to your user information
+   - Check bot responses for personalization
 
-### 5.3 Verify in Copilot Studio
+### 6.3 Verify in Copilot Studio
 
 1. Go to Copilot Studio > **Analytics** > **Sessions**
 2. Find your conversation
 3. Click to view details
 4. Verify:
-   - User ID is correctly identified
-   - Authentication status shows as authenticated
-   - No authentication prompts were shown (SSO worked!)
+   - User ID is correctly identified (check the conversation transcript)
+   - **Approach 1**: User identity shows from Direct Line `from.id`
+   - **Approach 2**: Authentication status shows as authenticated
+   - Messages show the correct user name
 
-## Step 6: Implement User Personalization
+## Step 7: Implement User Personalization
 
-Now that you have SSO working, you can personalize the bot experience:
+Now that you have user identity working, you can personalize the bot experience:
 
-### 6.1 Use User Information in Topics
+### 7.1 Use User Information in Topics
 
-In your topics, you can reference user information:
-
+**For Approach 1**:
+In your topics, reference the global variables you created:
 ```
-- Welcome back, {User.Name}!
-- Your email is {User.Email}
-- You're signed in from tenant {Activity.Value.channelData.tenantId}
+Message: "Welcome back, {Global.UserName}!"
+Message: "Your user ID is {Global.UserId}"
 ```
 
-### 6.2 Call Microsoft Graph APIs
+**For Approach 2**:
+In your topics, use the built-in authentication variables:
+```
+Message: "Welcome back, {User.DisplayName}!"
+Message: "Your email is {User.Id}"
+```
+
+### 7.2 Call Microsoft Graph APIs (Approach 2 Only)
 
 With the user's token, you can call Microsoft Graph:
 
@@ -278,18 +363,19 @@ With the user's token, you can call Microsoft Graph:
    - Access emails
    - etc.
 
-### 6.3 Example: Get User Profile
+### 7.3 Example: Get User Profile (Approach 2 Only)
 
 **Power Automate Flow**:
 ```
 1. Trigger: When a Copilot Studio topic calls this flow
-2. HTTP Request:
+2. Input: token (text) - pass {User.AccessToken}
+3. HTTP Request:
    - Method: GET
    - URI: https://graph.microsoft.com/v1.0/me
    - Headers:
-     - Authorization: Bearer {token}
-3. Parse JSON from the response
-4. Return to Copilot Studio:
+     - Authorization: Bearer @{triggerBody()['token']}
+4. Parse JSON from the response
+5. Return to Copilot Studio:
    - DisplayName
    - JobTitle
    - Department
@@ -297,14 +383,17 @@ With the user's token, you can call Microsoft Graph:
 
 **In Copilot Studio Topic**:
 ```
-1. Call Power Automate flow
-2. Store result in variable
-3. Display: "Hello {DisplayName}, I see you're a {JobTitle} in {Department}"
+1. Authenticate (Call an action)
+2. Call Power Automate flow, passing {User.AccessToken}
+3. Store result in variable
+4. Display: "Hello {DisplayName}, I see you're a {JobTitle} in {Department}"
 ```
 
-## Step 7: Handle Token Expiration
+## Step 8: Handle Token Expiration (Approach 2 Only)
 
-### 7.1 Token Lifetime
+**Note**: This step is only relevant for Approach 2 (Manual Authentication).
+
+### 8.1 Token Lifetime
 
 Azure AD access tokens typically expire after 60-90 minutes. Your bot should handle this:
 
@@ -332,9 +421,9 @@ Create a reusable topic or flow:
    - Proceed with the operation
 ```
 
-## Step 8: Security Best Practices
+## Step 9: Security Best Practices
 
-### 8.1 Token Handling
+### 9.1 Token Handling
 
 - ✅ **DO** validate tokens on the backend (APIM does this)
 - ✅ **DO** use HTTPS for all communications
@@ -350,34 +439,46 @@ Create a reusable topic or flow:
 - Provide a privacy policy link
 - Allow users to revoke consent
 
-### 8.3 Monitoring
+### 9.3 Monitoring
 
-Monitor authentication in Copilot Studio:
+Monitor user interactions in Copilot Studio:
 
 1. Go to **Analytics** > **Sessions**
-2. Filter by authentication status
-3. Check for:
-   - Failed authentication attempts
+2. Check for:
+   - **Approach 1**: User ID consistency across conversations
+   - **Approach 2**: Authentication success rates
    - Unusual access patterns
-   - Token validation failures
+   - Failed requests
 
 ## Troubleshooting
 
-### Issue: Bot prompts for login despite SSO
+### Issue: Bot doesn't recognize user identity (Approach 1)
 
 **Possible Causes**:
-- Token not being passed in channelData
-- Connection name mismatch
-- Token expired or invalid
-- Authentication not configured in bot
+- APIM not setting `from.id` and `from.name` correctly
+- Bot not accessing `Activity.From.Name` in topics
+- Global variables not created in On Conversation Start topic
 
 **Solutions**:
-1. Check APIM policy - verify token is injected into channelData
-2. Verify connection name matches in APIM, app code, and Copilot Studio
-3. Check token expiration in APIM logs
-4. Ensure authentication is enabled in Copilot Studio
+1. Check APIM policy - verify `from.id` and `from.name` are set in the activity body
+2. Verify bot topics are accessing `Activity.From.Name`
+3. Ensure global variables are created in the On Conversation Start system topic
+4. Check APIM logs to see the activity JSON being sent to Direct Line
 
-### Issue: Graph API calls fail with 401
+### Issue: Bot prompts for login despite SSO (Approach 2)
+
+**Possible Causes**:
+- Token not being passed in channelData.oauthAccessToken
+- Token expired or invalid
+- Authentication not configured correctly in Copilot Studio
+
+**Solutions**:
+1. Check APIM policy - verify token is injected into channelData.oauthAccessToken
+2. Check token expiration in APIM logs
+3. Ensure manual authentication is enabled in Copilot Studio
+4. Verify the authentication node is added to topics
+
+### Issue: Graph API calls fail with 401 (Approach 2)
 
 **Possible Causes**:
 - Token expired
@@ -387,33 +488,36 @@ Monitor authentication in Copilot Studio:
 **Solutions**:
 1. Check token expiration time
 2. Verify scopes include `User.Read` or required permissions
-3. Check that admin consent was granted
-4. Validate token using jwt.ms
+3. Check that admin consent was granted in Azure Portal
+4. Validate token using [jwt.ms](https://jwt.ms)
 
-### Issue: User information not available
+### Issue: User information not available in bot
 
 **Possible Causes**:
-- APIM not extracting claims correctly
-- User info not in JWT token
-- Copilot Studio not receiving channelData
+- APIM not extracting claims correctly from JWT
+- User info not included in JWT token
+- Bot not accessing the correct variables
 
 **Solutions**:
-1. Check APIM policy extracts user-id, user-email from JWT
-2. Verify Azure AD token includes name, email claims
-3. Test Direct Line connection directly to verify channelData
+1. Check APIM policy extracts `oid`, `name`, `preferred_username` from JWT
+2. Verify Azure AD token includes required claims (use jwt.ms to inspect)
+3. Test Direct Line connection directly to verify activity structure
+4. **Approach 1**: Ensure bot accesses `Activity.From.Name` in On Conversation Start topic
+5. **Approach 2**: Ensure authentication node is added before accessing User variables
 
 ### Issue: Different users see each other's data
 
 **Possible Causes**:
 - User ID not being passed correctly
-- Bot not using user context
-- Caching issues
+- Bot not using user context properly
+- Conversation ID reuse
 
 **Solutions**:
-1. Verify APIM sets from.id from JWT oid claim
-2. Ensure bot uses Activity.From.Id for user identification
-3. Clear any user-specific caches
-4. Check that conversation IDs are unique per user
+1. Verify APIM sets `from.id` from JWT `oid` claim
+2. **Approach 1**: Ensure bot stores Activity.From.Id in unique global variables per conversation
+3. **Approach 2**: Ensure bot uses User.Id for user identification
+4. Check that each user gets a unique conversation ID
+5. Verify APIM rate limiting is per-user (using `user-id` variable)
 
 ## Advanced Configuration
 
@@ -500,14 +604,25 @@ Use the [Bot Framework Emulator](https://github.com/Microsoft/BotFramework-Emula
 
 ## Next Steps
 
+### For Approach 1 (No Authentication):
 1. ✅ Configure Direct Line channel in Copilot Studio
-2. ✅ Enable authentication with Azure AD V2
-3. ✅ Note the connection name for use in APIM/apps
-4. ✅ Create authentication topics in your bot
-5. ✅ Test SSO flow with one of the demo applications
-6. ✅ Implement user personalization
-7. ✅ Add Microsoft Graph API calls if needed
-8. ✅ Monitor authentication analytics
+2. ✅ Set authentication to "No authentication"
+3. ✅ Configure APIM policies to pass user identity (see [APIM-SETUP.md](./APIM-SETUP.md))
+4. ✅ Create global variables in On Conversation Start topic to capture Activity.From.Name
+5. ✅ Test user identity flow with one of the demo applications
+6. ✅ Implement user personalization using global variables
+7. ✅ Monitor user sessions in Analytics
+
+### For Approach 2 (Manual Authentication with SSO):
+1. ✅ Configure Direct Line channel in Copilot Studio
+2. ✅ Enable manual authentication with Azure Entra ID (federated credentials or client secrets)
+3. ✅ Configure Azure AD app registration with redirect URI and permissions
+4. ✅ Configure APIM policies to pass user identity and access token (see [APIM-SETUP.md](./APIM-SETUP.md))
+5. ✅ Add authentication nodes to your bot topics
+6. ✅ Test SSO flow with one of the demo applications (verify no second login prompt)
+7. ✅ Implement user personalization using User.DisplayName variables
+8. ✅ Add Microsoft Graph API calls if needed using User.AccessToken
+9. ✅ Monitor authentication analytics
 
 ---
 

@@ -292,49 +292,49 @@ Go to **All operations** policy editor and add this inbound policy:
 
 **Important**: Replace `YOUR_TENANT_ID` and `YOUR_CLIENT_ID` with your actual values.
 
-### 4.2 Send Activity Operation Policy (Optional SSO Enhancement)
+### 4.2 Send Activity Operation Policy (Required for User Identity)
 
-For the "Send Activity" operation, you can add this additional inbound policy to inject SSO tokens:
+For the "Send Activity" operation, add this inbound policy to pass user identity to Copilot Studio.
+
+**This policy is REQUIRED** for Copilot Studio to recognize the authenticated user.
 
 ```xml
 <policies>
     <inbound>
         <base />
 
-        <!-- Store the user's access token for SSO -->
+        <!-- Store the user's access token (for Approach 2 - SSO with authentication) -->
         <set-variable name="user-token" value="@{
             var authHeader = context.Request.Headers.GetValueOrDefault("Authorization", "");
             return authHeader.Replace("Bearer ", "");
         }" />
 
-        <!-- Inject user token into activity channelData for SSO -->
+        <!-- CRITICAL: Inject user identity into activity for Copilot Studio -->
         <set-body>@{
             var body = context.Request.Body.As<JObject>(preserveContent: true);
             var jwt = (Jwt)context.Variables["validated-jwt"];
 
             if (body != null) {
-                // Set user information
+                // REQUIRED: Set user identity in from.id and from.name
+                // This is how Copilot Studio identifies the user
                 if (body["from"] == null) {
                     body["from"] = new JObject();
                 }
                 body["from"]["id"] = jwt.Claims.GetValueOrDefault("oid", "unknown");
                 body["from"]["name"] = jwt.Claims.GetValueOrDefault("name", "User");
 
-                // Add channel data with OAuth token for SSO
+                // REQUIRED: Pass additional user context via channelData
                 if (body["channelData"] == null) {
                     body["channelData"] = new JObject();
                 }
 
-                // Merge existing channelData if present
-                var existingChannelData = body["channelData"] as JObject;
-                if (existingChannelData != null && existingChannelData["oauthAccessToken"] != null) {
-                    // Token already set by client, keep it
-                } else {
-                    body["channelData"]["oauthAccessToken"] = (string)context.Variables["user-token"];
-                }
-
                 body["channelData"]["userPrincipalName"] = jwt.Claims.GetValueOrDefault("preferred_username", "");
                 body["channelData"]["tenantId"] = jwt.Claims.GetValueOrDefault("tid", "");
+
+                // OPTIONAL: Add OAuth token for SSO (only if using Approach 2 - Manual Authentication)
+                // If using Approach 1 (No Authentication), you can comment out or remove this line
+                // The token enables SSO and prevents login prompts in Copilot Studio
+                body["channelData"]["oauthAccessToken"] = (string)context.Variables["user-token"];
             }
 
             return body.ToString();
@@ -342,6 +342,22 @@ For the "Send Activity" operation, you can add this additional inbound policy to
     </inbound>
 </policies>
 ```
+
+**What this policy does**:
+
+1. **Extracts user identity from validated JWT**: Gets `oid` (user ID), `name` (display name), `preferred_username` (email)
+2. **Sets `from.id` and `from.name`**: Required for Copilot Studio to identify the user
+   - Accessible in bot as `Activity.From.Id` and `Activity.From.Name`
+3. **Passes user context in `channelData`**: Additional user information
+   - Accessible in bot as `Activity.Value.channelData.userPrincipalName` and `Activity.Value.channelData.tenantId`
+4. **Passes access token (optional)**: For SSO with manual authentication
+   - Only needed if you configure authentication in Copilot Studio (Approach 2)
+   - Enables SSO to prevent login prompts
+
+**Configuration for different Copilot Studio authentication approaches**:
+
+- **Approach 1 (No Authentication)**: Use the policy as-is, or comment out the `oauthAccessToken` line
+- **Approach 2 (Manual Authentication)**: Use the policy as-is with the `oauthAccessToken` line included
 
 ## Step 5: Configure Entra ID App Registration
 
@@ -592,16 +608,19 @@ Restrict access to specific IP addresses:
 
 ## Next Steps
 
-1. ✅ Configure APIM with policies from this guide
-2. ✅ **Configure Copilot Studio with authentication** - See [COPILOT-SETUP.md](./COPILOT-SETUP.md)
+1. ✅ Configure APIM with policies from this guide (especially the Send Activity policy in Step 4.2)
+2. ✅ **Choose and configure Copilot Studio authentication approach** - See [COPILOT-SETUP.md](./COPILOT-SETUP.md)
+   - Approach 1 (Recommended): No Authentication - user identity passed via `from.id` and `from.name`
+   - Approach 2 (Advanced): Manual Authentication - full SSO with token exchange
 3. ✅ Update all 5 demo applications with APIM endpoint
-4. ✅ Test authentication and bot interaction end-to-end
-5. ✅ Verify SSO is working (no second login prompt in bot)
-6. ✅ Monitor usage in Application Insights
-7. ✅ Fine-tune rate limits and quotas based on usage
-8. ✅ Set up production APIM instance
-9. ✅ Configure custom domains and SSL certificates
-10. ✅ Implement CI/CD for APIM policy deployment
+4. ✅ Test user identity flow end-to-end
+   - Verify user is recognized by bot (bot greets user by name)
+   - Approach 2 only: Verify no second login prompt appears (SSO works!)
+5. ✅ Monitor usage in Application Insights
+6. ✅ Fine-tune rate limits and quotas based on usage
+7. ✅ Set up production APIM instance
+8. ✅ Configure custom domains and SSL certificates
+9. ✅ Implement CI/CD for APIM policy deployment
 
 ## Resources
 
