@@ -203,6 +203,8 @@ Go to **All operations** policy editor and add this inbound policy:
             </issuers>
 
             <!-- Optional: Require specific claims/scopes -->
+            <!-- Note: Only require access_as_user scope. Web apps may also have Graph scopes -->
+            <!-- (Sites.Read.All, Files.Read.All) but desktop apps won't. This validates both. -->
             <required-claims>
                 <claim name="scp" match="any">
                     <value>access_as_user</value>
@@ -507,7 +509,34 @@ Ensure redirect URIs are configured. It's best to only configure a single platfo
 3. Set **Enable the following mobile and desktop flows** to **Yes**
 4. Click **Save**
 
-### 5.4 Grant Default API Permissions
+### 5.4 Grant Microsoft Graph API Permissions for SharePoint Access
+
+**Required for SharePoint knowledge sources in Copilot Studio** when using Manual Authentication (Approach 2).
+
+If your bot uses SharePoint sites or OneDrive files as knowledge sources, you need to add Microsoft Graph permissions:
+
+1. Go to **API permissions**
+2. Click **+ Add a permission**
+3. Select **Microsoft Graph** > **Delegated permissions**
+4. Search for and add these permissions:
+   - ✅ `User.Read` - Read user profile (should already exist)
+   - ✅ `Sites.Read.All` - Read items in all site collections
+   - ✅ `Files.Read.All` - Read all files user can access
+
+   Optional (if you need write access):
+   - `Sites.ReadWrite.All` - Read and write items in all site collections
+   - `Files.ReadWrite.All` - Have full access to all files user can access
+
+5. Click **Add permissions**
+6. Click **Grant admin consent for [Your Organization]**
+7. Verify all permissions show **"Granted for [Org]"** in the Status column
+
+**Additional Permissions** (as needed):
+- If your bot needs to call other Microsoft Graph APIs on behalf of users, add those permissions here
+- Examples: `Mail.Read`, `Calendars.Read`, `Contacts.Read`, etc.
+- Always request the minimum permissions needed (principle of least privilege)
+
+### 5.5 Grant Default API Permissions
 
 Configure permissions from all users.  
 (NOTE: An administrator may be required to do this.)
@@ -529,15 +558,37 @@ Configure permissions from all users.
 
     This will open a prompt for you to authenticate along with a dialog box asking to grant permissions to the API. Grant consent, and make sure you check the box to grant consent for your entire organization.
 
-### 5.5 Grant Additional API Permissions (Optional)
+### 5.6 Configure On-Behalf-Of (OBO) Token Exchange for SharePoint
 
-If your bot needs to call additional Microsoft Graph permissions on behalf of users:
+**Critical for SharePoint knowledge sources** - This enables Copilot Studio to exchange your app's token for a Microsoft Graph token.
 
-1. Go to **API permissions**
-2. Click **+ Add a permission**
-3. Select **Microsoft Graph** > **Delegated permissions**
-4. Add permissions as needed (e.g., `User.Read`, `Mail.Read`, etc.)
-5. Click **Grant admin consent** if required
+**Why This Is Needed**:
+- Your applications get tokens with audience `api://your-client-id/access_as_user`
+- Copilot Studio needs tokens with audience `https://graph.microsoft.com` to access SharePoint
+- OBO flow allows automatic token exchange without additional user prompts
+
+**Configuration Steps**:
+
+1. In your App Registration, go to **Expose an API**
+2. Scroll down to **Authorized client applications**
+3. Click **+ Add a client application**
+4. **Client ID**: Enter `00000003-0000-0000-c000-000000000000`
+   - This is Microsoft Graph's application ID
+5. Under **Authorized scopes**, check:
+   - ✅ `api://your-client-id/access_as_user`
+6. Click **Add application**
+
+**Verification**:
+- Microsoft Graph should now appear in the "Authorized client applications" list
+- The `access_as_user` scope should be checked
+
+**What This Enables**:
+- Copilot Studio can exchange your app token for a Graph token automatically
+- Users see a login button in Copilot Studio the first time they access SharePoint
+- After first consent, SharePoint access is seamless (consent is cached)
+- No additional authentication prompts in subsequent sessions
+
+**For complete Copilot Studio configuration including federated authentication setup, see [COPILOT-SETUP.md](./COPILOT-SETUP.md) Step 6.**
 
 ## Step 6: Test Your APIM Configuration
 
