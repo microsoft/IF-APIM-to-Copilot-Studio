@@ -91,8 +91,10 @@ https://your-apim-name.azure-api.net
 If you don't have it:
 1. Go to [Copilot Studio](https://copilotstudio.microsoft.com)
 2. Open your bot
-3. Go to **Channels** > **Direct Line**
-4. Copy one of the secret keys
+3. Navigate to **Settings** > **Security** > **Web channel security**
+4. Find **Require secured access** and **Turn on** if not enabled)
+   - If you enable secured access, a modal will confirm your choice.
+5. **Copy one of the secret keys** - you'll need this for APIM configuration
 
 **📘 For complete Copilot Studio configuration including SSO setup, see [COPILOT-SETUP.md](./COPILOT-SETUP.md)**
 
