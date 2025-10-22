@@ -10,7 +10,7 @@ When using APIM as a gateway, your Copilot Studio bot receives user requests tha
 - **Optional SSO Tokens**: OAuth access tokens for advanced scenarios
 
 This guide covers two approaches for integrating Copilot Studio with APIM:
-- **Approach 1 (Simplest and is sufficient for non-confidential data access)**: No Authentication - User identity passed via Direct Line Activity
+- **Approach 1 (Simplest: Sufficient for most scenarios)**: No Authentication - User identity passed via Direct Line Activity
 - **Approach 2 (Recommended: Advanced SSO scenarios)**: Manual Authentication with token exchange
 
 ## Prerequisites
