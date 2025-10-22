@@ -157,20 +157,20 @@ Go to **All operations** policy editor and add this inbound policy:
         <!-- CORS Configuration for Browser-Based Apps -->
         <cors allow-credentials="true">
             <allowed-origins>
-                <origin>http://localhost:4200</origin> <!-- Angular -->
-                <origin>http://localhost:5173</origin> <!-- React/Vite -->
-                <origin>https://localhost:7000</origin> <!-- MVC HTTPS -->
-                <origin>http://localhost:5000</origin> <!-- MVC HTTP -->
-                <!-- Add your production domains here -->
+                <origin>http://localhost:4200</origin>
+                <origin>http://localhost:5173</origin>
+                <origin>https://localhost:7000</origin>
+                <origin>http://localhost:5000</origin>
             </allowed-origins>
             <allowed-methods>
                 <method>GET</method>
                 <method>POST</method>
+                <method>PUT</method>
+                <method>DELETE</method>
                 <method>OPTIONS</method>
             </allowed-methods>
             <allowed-headers>
-                <header>Authorization</header>
-                <header>Content-Type</header>
+                <header>*</header>
             </allowed-headers>
             <expose-headers>
                 <header>*</header>
@@ -273,9 +273,30 @@ Go to **All operations** policy editor and add this inbound policy:
     <on-error>
         <base />
 
-        <!-- Custom error response -->
+        <!-- Custom error response with CORS headers -->
         <return-response>
             <set-status code="@(context.Response.StatusCode)" reason="@(context.Response.StatusReason)" />
+
+            <!-- CRITICAL: Add CORS headers to error responses for browser-based apps -->
+            <set-header name="Access-Control-Allow-Origin" exists-action="override">
+                <value>@{
+                    var origin = context.Request.Headers.GetValueOrDefault("Origin", "");
+                    var allowedOrigins = new[] {
+                        "http://localhost:4200",
+                        "http://localhost:5173",
+                        "https://localhost:7000",
+                        "http://localhost:5000"
+                    };
+                    return allowedOrigins.Contains(origin) ? origin : allowedOrigins[0];
+                }</value>
+            </set-header>
+            <set-header name="Access-Control-Allow-Credentials" exists-action="override">
+                <value>true</value>
+            </set-header>
+            <set-header name="Access-Control-Expose-Headers" exists-action="override">
+                <value>*</value>
+            </set-header>
+
             <set-header name="Content-Type" exists-action="override">
                 <value>application/json</value>
             </set-header>
@@ -318,15 +339,46 @@ For the "Start Conversation" operation, add this inbound policy to set the defau
             return body.ToString();
         }</set-body>
     </inbound>
+
+    <outbound>
+        <base />
+
+        <!-- CRITICAL FOR BROWSER APPS: Remove Direct Line token from response -->
+        <!-- This forces WebChat to continue using Azure AD JWT for all requests -->
+        <set-body>@{
+            var body = context.Response.Body.As<JObject>(preserveContent: true);
+
+            if (body != null && body["token"] != null) {
+                // Remove the Direct Line token so browser apps keep using Azure AD JWT
+                body.Remove("token");
+            }
+
+            return body.ToString();
+        }</set-body>
+    </outbound>
 </policies>
 ```
 
 **What this policy does**:
+
+**Inbound (Request)**:
 - Creates a request body with a `user` object containing:
   - `id`: User's Azure AD object ID (from `oid` claim)
   - `name`: User's display name (from `name` claim)
 - Sets this as the default user for the entire Direct Line conversation
 - This ensures Copilot Studio knows the user identity from the very beginning
+
+**Outbound (Response)**:
+- **Removes the Direct Line token from the response** before sending to browser apps
+- This is CRITICAL for WebChat integration - without this, WebChat will switch from using your Azure AD JWT to using the Direct Line token
+- Ensures all subsequent requests (activities, etc.) continue using Azure AD JWT authentication
+- Does NOT affect the conversationId or other response data
+
+**Why remove the token?**
+- Browser apps like Angular/React use Azure AD JWTs for authentication through APIM
+- If WebChat sees a Direct Line token in the response, it automatically switches to using that token
+- The Direct Line token has issuer `https://directline.botframework.com/` which fails APIM's JWT validation
+- By removing it, WebChat keeps using the Azure AD JWT for all requests
 
 **Note**: This policy sets the default user at the conversation level. The Send Activity policy (below) reinforces this identity on each message.
 
@@ -418,7 +470,7 @@ For the "Send Activity" operation, add this inbound policy to pass user identity
 
 ### 5.2 Update Application Redirect URIs
 
-Ensure all redirect URIs are configured:
+Ensure redirect URIs are configured. It's best to only configure a single platform at a time as Azure may have conflicts with simultaneously platforms.
 
 **For SPAs (Angular, React)**:
 - Platform: Single-page application
@@ -436,7 +488,7 @@ Ensure all redirect URIs are configured:
 - Platform: Mobile and desktop applications
 - URI: `http://localhost`
 
-### 5.3 Enable Public Client Flows (for Console App)
+### 5.3 Enable Public Client Flows (for Console App ONLY)
 
 1. Under the app registration, go to **Authentication**
 2. Scroll down to **Advanced settings** > **Allow public client flows**

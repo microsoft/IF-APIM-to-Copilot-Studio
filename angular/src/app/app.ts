@@ -1,3 +1,18 @@
+/**
+ * Main Application Component
+ *
+ * This component demonstrates integrating Microsoft Copilot Studio with Azure AD authentication
+ * through Azure API Management (APIM). Key features:
+ *
+ * 1. Azure AD Authentication: Users authenticate via MSAL (Microsoft Authentication Library)
+ * 2. APIM Gateway: All requests to Copilot Studio go through APIM for security and monitoring
+ * 3. Bot Framework WebChat: Embedded chat interface using WebChat SDK
+ * 4. Token Management: Automatic token refresh and injection into all API requests
+ *
+ * Architecture Flow:
+ * User → Azure AD (auth) → Angular App → APIM (JWT validation) → Copilot Studio
+ */
+
 import { Component, OnInit, OnDestroy, ElementRef, ViewChild, AfterViewInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { MsalService, MsalBroadcastService } from '@azure/msal-angular';
@@ -51,6 +66,7 @@ export class App implements OnInit, OnDestroy, AfterViewInit {
         this.checkAndSetActiveAccount();
       });
 
+    // Check authentication status
     this.checkAndSetActiveAccount();
   }
 
@@ -80,25 +96,14 @@ export class App implements OnInit, OnDestroy, AfterViewInit {
   }
 
   login(): void {
-    this.authService.loginPopup()
-      .subscribe({
-        next: (result: AuthenticationResult) => {
-          this.authService.instance.setActiveAccount(result.account);
-          this.checkAndSetActiveAccount();
-        },
-        error: (error) => console.error('Login failed:', error)
-      });
+    this.authService.loginRedirect({
+      scopes: environment.azure.scopes,
+      redirectUri: environment.azure.redirectUri
+    });
   }
 
   logout(): void {
-    this.authService.logoutPopup()
-      .subscribe({
-        next: () => {
-          this.isAuthenticated = false;
-          this.userName = null;
-        },
-        error: (error) => console.error('Logout failed:', error)
-      });
+    this.authService.logoutRedirect();
   }
 
   async initializeWebChat(): Promise<void> {
@@ -131,34 +136,118 @@ export class App implements OnInit, OnDestroy, AfterViewInit {
       const userId = account.homeAccountId || 'user';
       const userName = account.name || 'User';
 
-      // Start conversation through APIM
-      const conversationResponse = await fetch(`${environment.apim.endpoint}/v3/directline/conversations`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${accessToken}`,
-          'Content-Type': 'application/json'
+      /**
+       * XMLHttpRequest Interception for Token Management
+       *
+       * WebChat uses XMLHttpRequest (not fetch) for all API calls. We intercept XHR
+       * to inject fresh Azure AD JWT tokens into requests going to APIM.
+       *
+       * Why this is needed:
+       * - WebChat doesn't provide a way to customize authentication headers
+       * - APIM validates Azure AD JWT tokens, not Direct Line tokens
+       * - Tokens expire after ~1 hour and need to be refreshed
+       *
+       * How it works:
+       * 1. Intercept XHR open() to capture the request URL
+       * 2. Intercept setRequestHeader() to skip WebChat's Authorization header
+       * 3. Intercept send() to inject fresh Azure AD JWT before sending
+       */
+      const originalXHROpen = XMLHttpRequest.prototype.open;
+      const originalXHRSetRequestHeader = XMLHttpRequest.prototype.setRequestHeader;
+      const originalXHRSend = XMLHttpRequest.prototype.send;
+      const authService = this.authService; // Capture in closure
+
+      XMLHttpRequest.prototype.open = function(method: string, url: string | URL, ...rest: any[]) {
+        (this as any)._url = url.toString();
+        (this as any)._method = method;
+        return originalXHROpen.apply(this, [method, url, ...rest] as any);
+      };
+
+      XMLHttpRequest.prototype.setRequestHeader = function(name: string, value: string) {
+        // Skip Authorization header for APIM requests - we'll add it in send()
+        if (name === 'Authorization' && (this as any)._url?.includes(environment.apim.endpoint)) {
+          (this as any)._skipAuth = true;
+          return;
         }
-      });
 
-      if (!conversationResponse.ok) {
-        throw new Error(`Failed to start conversation: ${conversationResponse.statusText}`);
-      }
+        return originalXHRSetRequestHeader.apply(this, [name, value]);
+      };
 
-      const { conversationId, token: conversationToken } = await conversationResponse.json();
+      XMLHttpRequest.prototype.send = function(body?: Document | XMLHttpRequestBodyInit | null) {
+        const url = (this as any)._url;
 
-      // Create Direct Line connection with APIM endpoint
+        if (url && url.includes(environment.apim.endpoint)) {
+          // Get fresh token
+          const activeAccount = authService.instance.getActiveAccount();
+          if (activeAccount) {
+            authService.instance.acquireTokenSilent({
+              scopes: environment.azure.scopes,
+              account: activeAccount
+            }).then(tokenResponse => {
+              originalXHRSetRequestHeader.call(this, 'Authorization', `Bearer ${tokenResponse.accessToken}`);
+              originalXHRSend.apply(this, [body]);
+            }).catch(error => {
+              console.error('Failed to get token:', error);
+              originalXHRSend.apply(this, [body]);
+            });
+            return;
+          }
+        }
+
+        return originalXHRSend.apply(this, [body]);
+      };
+
+      // Function to get fresh token for each request
+      const getToken = async (): Promise<string> => {
+        try {
+          const account = this.authService.instance.getActiveAccount();
+          if (!account) {
+            throw new Error('No active account');
+          }
+
+          const tokenResponse = await this.authService.instance.acquireTokenSilent({
+            scopes: environment.azure.scopes,
+            account: account
+          });
+
+          return tokenResponse.accessToken;
+        } catch (error) {
+          console.error('Failed to refresh token:', error);
+          throw error;
+        }
+      };
+
+      /**
+       * WebChat Direct Line Configuration
+       *
+       * Creates a Direct Line connection to Copilot Studio through APIM.
+       * - token: Initial Azure AD JWT for authentication
+       * - domain: APIM endpoint (not directline.botframework.com)
+       * - webSocket: Disabled to use polling (simpler for demo)
+       *
+       * Note: XHR interception (above) handles token refresh for all requests
+       */
       const directLine = WebChat.createDirectLine({
-        token: conversationToken,
-        domain: `${environment.apim.endpoint}`,
-        webSocket: false // APIM may not support WebSocket in all tiers
+        token: accessToken, // Initial Azure AD JWT
+        domain: `${environment.apim.endpoint}/v3/directline`,
+        webSocket: false
       });
 
-      // Create store middleware to inject access token for SSO
+      /**
+       * WebChat Store Middleware
+       *
+       * Intercepts WebChat actions to:
+       * 1. Send user info when connection is established (webchat/join event)
+       * 2. Inject fresh OAuth token into outgoing messages for SSO (if using Manual Auth in Copilot Studio)
+       *
+       * The oauthAccessToken in channelData enables Single Sign-On with Copilot Studio,
+       * preventing additional login prompts when the bot needs to access user resources.
+       */
       const store = WebChat.createStore(
         {},
-        ({ dispatch }: any) => (next: any) => (action: any) => {
+        ({ dispatch }: any) => (next: any) => async (action: any) => {
           if (action.type === 'DIRECT_LINE/CONNECT_FULFILLED') {
-            // Send initial event with SSO token
+            // Send initial event with user info
             dispatch({
               type: 'WEB_CHAT/SEND_EVENT',
               payload: {
@@ -172,8 +261,9 @@ export class App implements OnInit, OnDestroy, AfterViewInit {
             });
           }
 
-          // Inject access token into all outgoing activities
+          // Inject fresh access token into outgoing messages for SSO
           if (action.type === 'DIRECT_LINE/POST_ACTIVITY') {
+            const freshToken = await getToken();
             action = {
               ...action,
               payload: {
@@ -182,7 +272,7 @@ export class App implements OnInit, OnDestroy, AfterViewInit {
                   ...action.payload.activity,
                   channelData: {
                     ...action.payload.activity.channelData,
-                    oauthAccessToken: accessToken
+                    oauthAccessToken: freshToken
                   }
                 }
               }

@@ -2,15 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>CopilotChatApp</title>
+  <title>Copilot Studio Chat App</title>
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/x-icon" href="favicon.ico">
 
-  <!-- Bot Framework WebChat CSS -->
-  <link href="https://cdn.botframework.com/botframework-webchat/latest/botframework-webchat-minimal.css" rel="stylesheet" />
-
-  <!-- Bot Framework WebChat JS -->
+  <!--
+    Bot Framework WebChat SDK
+    Loads the WebChat JavaScript SDK from Microsoft's CDN.
+    This provides the WebChat UI components and Direct Line API client.
+    Using 'latest' always gets the most recent version.
+  -->
   <script crossorigin="anonymous" src="https://cdn.botframework.com/botframework-webchat/latest/webchat.js"></script>
 </head>
 <body>
