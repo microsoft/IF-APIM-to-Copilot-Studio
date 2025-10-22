@@ -42,7 +42,7 @@ This guide covers two approaches for integrating Copilot Studio with APIM:
 
 You have two options for handling user identity in Copilot Studio when using APIM:
 
-### Approach 1: No Authentication (Recommended)
+### Approach 1: No Authentication (Not Recommended)
 
 **Best for**: Most scenarios where user identity needs to be passed from APIM to Copilot Studio
 
