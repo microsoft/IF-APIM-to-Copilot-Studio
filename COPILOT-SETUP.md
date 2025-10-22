@@ -110,13 +110,13 @@ Choose one of the following options:
 - Copy the returned **Federated credential issuer** and **value**
 - In Azure Portal, go to your App Registration > **Certificates & secrets** > **Federated credentials** > **Add credential**
 - Paste the issuer and value from Copilot Studio
-- **Scopes**: Enter `profile openid User.Read` (add additional scopes as needed, e.g., `Read Sites.Read.All Files.Read.All' if SharePoint access is needed)
+- **Scopes**: Enter `profile openid User.Read` (add additional scopes as needed, e.g., `Read Sites.Read.All Files.Read.All` if SharePoint access is needed)
 
 **Option B - Client Secrets**:
 - **Service provider**: Select **Microsoft Entra ID V2 with client secrets**
 - **Client ID**: Enter your Azure AD app registration Client ID
 - **Client secret**: Enter a client secret from Azure Portal > App Registration > **Certificates & secrets**
-- **Scopes**: Enter `profile openid User.Read` (add additional scopes as needed, e.g., `Read Sites.Read.All Files.Read.All' if SharePoint access is needed)
+- **Scopes**: Enter `profile openid User.Read` (add additional scopes as needed, e.g., `Read Sites.Read.All Files.Read.All` if SharePoint access is needed)
 
 3. Click **Save**
 
