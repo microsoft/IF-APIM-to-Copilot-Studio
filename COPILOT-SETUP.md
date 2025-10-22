@@ -25,7 +25,7 @@ This guide covers two approaches for integrating Copilot Studio with APIM:
 
 1. Go to [Copilot Studio](https://copilotstudio.microsoft.com)
 2. Open your bot
-3. Navigate to **Settings** > **Security** 0> **Web channel security**
+3. Navigate to **Settings** > **Security** > **Web channel security**
 4. Find **Require secured access** and **Turn on** if not enabled)
    - If you enable secured access, a modal will confirm your choice.
 5. **Copy one of the secret keys** - you'll need this for APIM configuration
