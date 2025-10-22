@@ -98,6 +98,7 @@ You have two options for handling user identity in Copilot Studio when using API
 
 1. In your Copilot Studio bot, go to **Settings** > **Security** > **Authentication**
 2. Select **Authenticate manually**
+3. Uncheck (disable) **Require users to sign in**
 
 #### 2.2 Configure Azure AD Authentication
 
@@ -122,7 +123,7 @@ Choose one of the following options:
 #### 2.3 Azure Portal Configuration
 
 1. Go to Azure Portal > Your App Registration
-2. Under **Authentication**, add redirect URI: `https://token.botframework.com/.auth/web/redirect`
+2. Under **Authentication**, add redirect URI: `https://token.botframework.com/.auth/web/redirect` (Web platform)
 3. Select both **Access tokens** and **ID tokens** checkboxes
 4. Under **API permissions**, grant admin consent for Microsoft Graph permissions
 5. Ensure `openid`, `profile`, and any required Microsoft Graph permissions are added
@@ -276,9 +277,229 @@ Use the `User.AccessToken` variable in Power Automate flows:
 
 **Note**: Admin consent is required for organization-wide access. Without it, each user will be prompted to consent individually.
 
-## Step 6: Test User Identity Flow End-to-End
+## Step 6: Configure SharePoint and Knowledge Source Access (Approach 2 Only)
 
-### 6.1 Testing Checklist
+**Note**: This step is only required if you're using Approach 2 (Manual Authentication) and your bot needs to access SharePoint sites, OneDrive files, or other Microsoft Graph-based knowledge sources.
+
+### Why This Is Needed
+
+When Copilot Studio uses knowledge sources like SharePoint sites, it needs Microsoft Graph API permissions to read those files on behalf of the authenticated user. This requires:
+
+1. **Additional API Permissions** in Azure AD for Microsoft Graph
+2. **Updated Scopes** in Copilot Studio federated authentication
+3. **On-Behalf-Of (OBO) Token Exchange** configuration in Azure AD
+
+### 6.1 Update Copilot Studio Authentication Scopes
+
+Update your federated authentication configuration in Copilot Studio to include SharePoint scopes:
+
+**Previous Scopes** (basic identity only):
+```
+profile openid User.Read
+```
+
+**Updated Scopes** (with SharePoint access):
+```
+profile openid User.Read Sites.Read.All Files.Read.All
+```
+
+Or if you need write access:
+```
+profile openid User.Read Sites.ReadWrite.All Files.ReadWrite.All
+```
+
+**Where to Update**:
+1. Go to **Copilot Studio** → **Settings** → **Security** → **Authentication**
+2. Find your **Manual Authentication** configuration
+3. Locate the **Scopes** field
+4. Update to include `Sites.Read.All` and `Files.Read.All`
+5. Click **Save**
+
+### 6.2 Add Microsoft Graph API Permissions in Azure Portal
+
+Your Azure AD app registration needs explicit permissions to access Microsoft Graph on behalf of users.
+
+**Steps**:
+
+1. Go to **Azure Portal** → **App Registrations** → Your App
+2. Navigate to **API permissions**
+3. Click **+ Add a permission**
+4. Select **Microsoft Graph**
+5. Select **Delegated permissions**
+6. Search for and add these permissions:
+   - ✅ `User.Read` (should already exist)
+   - ✅ `Sites.Read.All` - Read items in all site collections
+   - ✅ `Files.Read.All` - Read all files user can access
+
+   Optional (if you need write access):
+   - `Sites.ReadWrite.All` - Read and write items in all site collections
+   - `Files.ReadWrite.All` - Have full access to all files user can access
+
+7. Click **Add permissions**
+8. Click **Grant admin consent for [Your Organization]**
+9. Click **Yes** to confirm
+
+**Verify Permissions**:
+After granting consent, you should see in the API permissions list:
+- Microsoft Graph (3 permissions minimum)
+  - `User.Read` - Delegated - Status: **Granted for [Org]**
+  - `Sites.Read.All` - Delegated - Status: **Granted for [Org]**
+  - `Files.Read.All` - Delegated - Status: **Granted for [Org]**
+
+### 6.3 Configure On-Behalf-Of (OBO) Token Exchange
+
+This is the critical step that allows Copilot Studio to exchange the token your app provides for a Microsoft Graph token with SharePoint permissions.
+
+**Why OBO Is Needed**:
+- Your applications authenticate users and get tokens with audience `api://your-client-id/access_as_user`
+- These tokens are passed to Copilot Studio via `channelData.oauthAccessToken`
+- Copilot Studio needs tokens with audience `https://graph.microsoft.com` to access SharePoint
+- OBO flow allows Copilot Studio to exchange your app's token for a Graph token
+- This happens automatically without prompting the user again
+
+**Configuration Steps**:
+
+1. Go to **Azure Portal** → **App Registrations** → Your App
+2. Navigate to **Expose an API** (in the left menu)
+3. Scroll down to **Authorized client applications**
+4. Click **+ Add a client application**
+5. **Client ID**: Enter `00000003-0000-0000-c000-000000000000`
+   - This is Microsoft Graph's application ID
+6. Under **Authorized scopes**, check your exposed scope:
+   - ✅ `api://your-client-id/access_as_user`
+7. Click **Add application**
+
+**What This Does**:
+- Allows Microsoft Graph to request tokens on behalf of users authenticated by your app
+- Enables the OBO (On-Behalf-Of) flow that Copilot Studio uses for token exchange
+- When Copilot needs SharePoint access, it exchanges your app token for a Graph token automatically
+- Users don't see additional login prompts (true SSO!)
+
+### 6.4 User Experience with SharePoint Knowledge Sources
+
+**First Time a User Accesses SharePoint Data**:
+
+1. User opens your app (Angular/React/MVC/WPF) and signs in
+2. User starts chatting with the bot - basic questions work fine
+3. User asks a question that requires SharePoint knowledge source
+4. **Copilot Studio shows a "Sign in" button** (first time only)
+5. User clicks the button and consents to SharePoint access
+6. Consent is cached - **future sessions won't show the button**
+7. Bot can now access SharePoint data for this user
+
+**Subsequent Sessions**:
+- User signs into your app
+- Bot can immediately access SharePoint - no login button
+- Consent is remembered (cached by Azure AD)
+- Seamless experience!
+
+### 6.5 Desktop App Limitations with Graph Scopes (WPF and Console Apps)
+
+Desktop applications (WPF and console apps) have limitations when requesting multiple resource scopes in a single authentication request.
+
+**The Issue**:
+
+**WPF App** - WAM (Windows Account Manager) limitation:
+- Windows Account Manager has compatibility issues with Microsoft Graph scopes
+- Error `-895352830` (WAM_E_INCORRECT_CONFIGURATION) occurs
+- WAM works perfectly with your API scope but fails when adding Graph scopes
+
+**Console App** - Multi-resource limitation:
+- Azure AD error: `AADSTS28000: Provided value for the input parameter scope is not valid because it contains more than one resource`
+- Console apps using device code or interactive flows cannot request scopes from multiple resources (your API + Microsoft Graph) in one authentication call
+- This is a platform limitation, not an app configuration issue
+
+**The Solution**:
+- Keep desktop app scopes simple - only request `api://your-client-id/access_as_user`
+- Let Copilot Studio handle SharePoint authentication via the login button
+- This provides better separation of concerns and follows Microsoft's recommended pattern
+
+**Configuration for Desktop Apps**:
+
+**WPF** (`wpf/appsettings.json`):
+```json
+"Scopes": [
+  "api://your-client-id/access_as_user"
+]
+```
+
+**Console** (`dotnetcore/appsettings.json`):
+```json
+"Scopes": [
+  "api://your-client-id/access_as_user"
+]
+```
+
+Do NOT include Graph scopes in desktop apps - they will cause authentication failures.
+
+### 6.6 Angular, React, and MVC Apps
+
+The web apps (Angular, React, MVC) CAN include Graph scopes if desired, but it's **not required** for SharePoint access in Copilot Studio.
+
+**Recommended Configuration** (keep it simple):
+```javascript
+scopes: ['api://YOUR_CLIENT_ID/access_as_user']
+```
+
+**Alternative** (include Graph scopes - will work but adds complexity):
+```javascript
+scopes: [
+  'api://YOUR_CLIENT_ID/access_as_user',
+  'https://graph.microsoft.com/Sites.Read.All',
+  'https://graph.microsoft.com/Files.Read.All'
+]
+```
+
+**Why Simple Is Better**:
+- ✅ Faster initial authentication (fewer scopes to consent)
+- ✅ Follows principle of least privilege
+- ✅ Copilot Studio handles SharePoint auth when needed
+- ✅ Better separation of concerns
+
+### 6.7 Troubleshooting SharePoint Access
+
+**Issue**: Login button appears every time, consent not cached
+
+**Possible Causes**:
+- Admin consent not granted in Azure Portal
+- OBO configuration missing (Microsoft Graph not added as authorized client)
+- Scopes mismatch between app and Copilot Studio
+
+**Solutions**:
+1. Verify admin consent shows "Granted for [Org]" in API permissions
+2. Check Microsoft Graph (`00000003-0000-0000-c000-000000000000`) is listed under Expose an API → Authorized client applications
+3. Ensure Copilot Studio scopes match the permissions granted in Azure AD
+4. Clear browser cache and test in incognito mode
+
+**Issue**: "You don't have access to this bot" error after clicking login button
+
+**Possible Causes**:
+- OBO flow not configured (Microsoft Graph not authorized)
+- Token audience mismatch
+- Missing API permissions
+
+**Solutions**:
+1. Add Microsoft Graph as authorized client application (see section 6.3)
+2. Verify app exposes the `access_as_user` scope
+3. Grant admin consent for all Microsoft Graph permissions
+4. Wait a few minutes for Azure AD changes to propagate
+
+**Issue**: Bot cannot access SharePoint files
+
+**Possible Causes**:
+- User doesn't have permissions to the SharePoint site
+- SharePoint scopes not included in Copilot Studio configuration
+- Token doesn't include required scopes
+
+**Solutions**:
+1. Verify user has access to the SharePoint site in SharePoint directly
+2. Check Copilot Studio authentication scopes include `Sites.Read.All`
+3. Verify Microsoft Graph permissions are granted in Azure Portal
+4. Test using Graph Explorer to confirm user can access the site
+
+## Step 7: Test User Identity Flow End-to-End
+
+### 7.1 Testing Checklist
 
 **For Approach 1 (No Authentication)**:
 - ✅ Direct Line channel enabled in Copilot Studio
@@ -300,7 +521,7 @@ Use the `User.AccessToken` variable in Power Automate flows:
 - ✅ Application authenticates users with Azure AD
 - ✅ Application sends JWT token to APIM
 
-### 6.2 Test the Flow
+### 7.2 Test the Flow
 
 1. **Start your application** (any of the 5 demos)
 2. **Authenticate with Azure AD** - you'll see the login prompt in the app
@@ -311,7 +532,7 @@ Use the `User.AccessToken` variable in Power Automate flows:
    - The bot should have access to your user information
    - Check bot responses for personalization
 
-### 6.3 Verify in Copilot Studio
+### 7.3 Verify in Copilot Studio
 
 1. Go to Copilot Studio > **Analytics** > **Sessions**
 2. Find your conversation
@@ -322,11 +543,11 @@ Use the `User.AccessToken` variable in Power Automate flows:
    - **Approach 2**: Authentication status shows as authenticated
    - Messages show the correct user name
 
-## Step 7: Implement User Personalization
+## Step 8: Implement User Personalization
 
 Now that you have user identity working, you can personalize the bot experience:
 
-### 7.1 Use User Information in Topics
+### 8.1 Use User Information in Topics
 
 **For Approach 1**:
 In your topics, reference the global variables you created:
@@ -342,7 +563,7 @@ Message: "Welcome back, {User.DisplayName}!"
 Message: "Your email is {User.Id}"
 ```
 
-### 7.2 Call Microsoft Graph APIs (Approach 2 Only)
+### 8.2 Call Microsoft Graph APIs (Approach 2 Only)
 
 With the user's token, you can call Microsoft Graph:
 
@@ -360,7 +581,7 @@ With the user's token, you can call Microsoft Graph:
    - Access emails
    - etc.
 
-### 7.3 Example: Get User Profile (Approach 2 Only)
+### 8.3 Example: Get User Profile (Approach 2 Only)
 
 **Power Automate Flow**:
 ```
@@ -386,11 +607,11 @@ With the user's token, you can call Microsoft Graph:
 4. Display: "Hello {DisplayName}, I see you're a {JobTitle} in {Department}"
 ```
 
-## Step 8: Handle Token Expiration (Approach 2 Only)
+## Step 9: Handle Token Expiration (Approach 2 Only)
 
 **Note**: This step is only relevant for Approach 2 (Manual Authentication).
 
-### 8.1 Token Lifetime
+### 9.1 Token Lifetime
 
 Azure AD access tokens typically expire after 60-90 minutes. Your bot should handle this:
 
@@ -404,7 +625,7 @@ Azure AD access tokens typically expire after 60-90 minutes. Your bot should han
 - Bot should detect this (Graph API call returns 401)
 - Prompt user to re-authenticate
 
-### 7.2 Implementing Token Validation
+### 9.2 Implementing Token Validation
 
 Create a reusable topic or flow:
 
@@ -418,9 +639,9 @@ Create a reusable topic or flow:
    - Proceed with the operation
 ```
 
-## Step 9: Security Best Practices
+## Step 10: Security Best Practices
 
-### 9.1 Token Handling
+### 10.1 Token Handling
 
 - ✅ **DO** validate tokens on the backend (APIM does this)
 - ✅ **DO** use HTTPS for all communications
@@ -429,14 +650,14 @@ Create a reusable topic or flow:
 - ❌ **DON'T** store tokens longer than necessary
 - ❌ **DON'T** send tokens to third-party services
 
-### 8.2 User Consent
+### 10.2 User Consent
 
 - Clearly communicate what data the bot accesses
 - Only request necessary permissions (principle of least privilege)
 - Provide a privacy policy link
 - Allow users to revoke consent
 
-### 9.3 Monitoring
+### 10.3 Monitoring
 
 Monitor user interactions in Copilot Studio:
 
@@ -620,6 +841,16 @@ Use the [Bot Framework Emulator](https://github.com/Microsoft/BotFramework-Emula
 7. ✅ Implement user personalization using User.DisplayName variables
 8. ✅ Add Microsoft Graph API calls if needed using User.AccessToken
 9. ✅ Monitor authentication analytics
+
+### For SharePoint/Knowledge Source Access (Approach 2 Only):
+1. ✅ Update Copilot Studio authentication scopes to include `Sites.Read.All` and `Files.Read.All`
+2. ✅ Add Microsoft Graph API permissions in Azure Portal (`Sites.Read.All`, `Files.Read.All`)
+3. ✅ Grant admin consent for Microsoft Graph permissions
+4. ✅ Configure On-Behalf-Of (OBO) flow - Add Microsoft Graph (`00000003-0000-0000-c000-000000000000`) as authorized client application
+5. ✅ Test SharePoint access - login button will appear first time only, then cached
+6. ✅ **Web apps (Angular/React/MVC)**: Can include Graph scopes for seamless SharePoint access
+7. ✅ **Desktop apps (WPF/Console)**: Keep scopes simple (`api://your-client-id/access_as_user` only) - authentication limitations
+8. ✅ Verify consent is cached for subsequent sessions
 
 ---
 

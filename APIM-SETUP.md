@@ -157,10 +157,11 @@ Go to **All operations** policy editor and add this inbound policy:
         <!-- CORS Configuration for Browser-Based Apps -->
         <cors allow-credentials="true">
             <allowed-origins>
-                <origin>http://localhost:4200</origin>
-                <origin>http://localhost:5173</origin>
-                <origin>https://localhost:7000</origin>
-                <origin>http://localhost:5000</origin>
+                <origin>http://localhost:4200</origin> <!-- Angular -->
+                <origin>http://localhost:5173</origin> <!-- React/Vite -->
+                <origin>https://localhost:7000</origin> <!-- MVC HTTPS -->
+                <origin>http://localhost:5000</origin> <!-- MVC HTTP -->
+                <!-- Add your production domains here -->
             </allowed-origins>
             <allowed-methods>
                 <method>GET</method>
@@ -488,7 +489,18 @@ Ensure redirect URIs are configured. It's best to only configure a single platfo
 - Platform: Mobile and desktop applications
 - URI: `http://localhost`
 
-### 5.3 Enable Public Client Flows (for Console App ONLY)
+### 5.3 Additional Settings
+
+#### 5.3.1 Enable Public Client Flows (for Web (MVC) App ONLY)
+
+1. Under the app registration, go to **Authentication**
+2. Scroll down to **Implicit grant and hybrid flows**
+3. **Check** both boxes
+   - Access tokens (used for implicit flows)
+   - ID tokens (used for implicit and hybrid flows)
+4. Click **Save**
+
+#### 5.3.2 Enable Public Client Flows (for Console & WPF Apps ONLY)
 
 1. Under the app registration, go to **Authentication**
 2. Scroll down to **Advanced settings** > **Allow public client flows**

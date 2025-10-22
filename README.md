@@ -298,6 +298,7 @@ Each application requires similar configuration values. Here's what you'll need 
 ```json
 {
   "ClientId": "YOUR_APPLICATION_CLIENT_ID",
+  "ClientSecret": "YOUR_CLIENT_SECRET",
   "TenantId": "YOUR_TENANT_ID",
   "Authority": "https://login.microsoftonline.com/YOUR_TENANT_ID",
   "Scopes": ["api://YOUR_CLIENT_ID/access_as_user"]

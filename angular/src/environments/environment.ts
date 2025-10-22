@@ -5,7 +5,11 @@ export const environment = {
     clientId: 'YOUR_CLIENT_ID', // Replace with your Azure app registration client ID
     authority: 'https://login.microsoftonline.com/YOUR_TENANT_ID', // Replace with your tenant ID
     redirectUri: 'http://localhost:4200',
-    scopes: ['api://YOUR_CLIENT_ID/access_as_user'] // API scopes for APIM access
+    scopes: [
+      'api://YOUR_CLIENT_ID/access_as_user', // API scopes for APIM access
+      'https://graph.microsoft.com/Sites.ReadWrite.All', // SharePoint sites access
+      'https://graph.microsoft.com/Files.ReadWrite.All' // SharePoint files access
+    ]
   },
   apim: {
     // Azure API Management endpoint
