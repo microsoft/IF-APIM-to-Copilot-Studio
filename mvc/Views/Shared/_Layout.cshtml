@@ -1,36 +1,61 @@
+@*
+    Main Layout - Shared Template
+
+    This is the master layout template for all pages in the application.
+    Provides consistent structure: header, navigation, content area, and scripts.
+
+    Key Features:
+    - Bootstrap 5 for responsive design
+    - Bot Framework WebChat SDK (CSS and JS) loaded from CDN
+    - Microsoft Identity UI for login/logout functionality
+    - Responsive navbar with authentication status
+
+    Sections:
+    - @RenderBody(): Main content from individual views (e.g., Index.cshtml)
+    - @RenderSection("Scripts", required: false): Page-specific JavaScript
+*@
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@ViewData["Title"] - Copilot Studio Chat</title>
+
+    <!-- Bootstrap CSS for responsive layout and styling -->
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+
+    <!-- Application-specific styles -->
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/CopilotChatApp.styles.css" asp-append-version="true" />
 
-    <!-- Bot Framework WebChat CSS -->
-    <link href="https://cdn.botframework.com/botframework-webchat/latest/botframework-webchat-minimal.css" rel="stylesheet" />
 </head>
 <body>
     <header>
         <nav class="navbar navbar-expand-sm navbar-toggleable-sm navbar-light bg-white border-bottom box-shadow mb-3">
             <div class="container-fluid">
+                <!-- Application brand/logo -->
                 <a class="navbar-brand" asp-area="" asp-controller="Home" asp-action="Index">Copilot Studio Chat</a>
+
+                <!-- Mobile menu toggle button (visible on small screens) -->
                 <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
                         aria-expanded="false" aria-label="Toggle navigation">
                     <span class="navbar-toggler-icon"></span>
                 </button>
+
+                <!-- Collapsible navigation menu -->
                 <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
                     <ul class="navbar-nav flex-grow-1">
                         <li class="nav-item">
                             <a class="nav-link text-dark" asp-area="" asp-controller="Home" asp-action="Index">Home</a>
                         </li>
                     </ul>
+
                     <partial name="_LoginPartial" />
                 </div>
             </div>
         </nav>
     </header>
+
     <div class="container-fluid px-0">
         <main role="main">
             @RenderBody()
@@ -41,8 +66,29 @@
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
 
-    <!-- Bot Framework WebChat JS -->
+    <!--
+        Bot Framework WebChat SDK - JavaScript
+
+        Loads the WebChat JavaScript library from Microsoft's CDN.
+        This provides:
+        - window.WebChat.createDirectLine(): Creates Direct Line connection
+        - window.WebChat.createStore(): Creates Redux store for middleware
+        - window.WebChat.renderWebChat(): Renders chat UI into DOM element
+
+        Global Objects Available:
+        - window.WebChat: Main WebChat SDK object with all methods
+        - window.DirectLine: Direct Line client (alternative to WebChat.createDirectLine)
+
+        Version Management:
+        - 'latest': Always gets the most recent stable version (used here for demo)
+        - Production: Pin to specific version for stability (e.g., /4.15.0/)
+
+        Security Note:
+        - crossorigin="anonymous": Allows CORS requests without credentials
+        - No integrity hash: Consider adding SRI hash for production
+    -->
     <script crossorigin="anonymous" src="https://cdn.botframework.com/botframework-webchat/latest/webchat.js"></script>
+
 
     @await RenderSectionAsync("Scripts", required: false)
 </body>

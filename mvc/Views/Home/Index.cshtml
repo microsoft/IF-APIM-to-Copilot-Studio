@@ -1,3 +1,23 @@
+@*
+    Copilot Studio Chat - Main View
+
+    This view displays the Bot Framework WebChat interface integrated with Azure AD authentication.
+
+    Data Sources:
+    - ViewData["UserName"]: Authenticated user's display name from Azure AD
+    - ViewData["ApimEndpoint"]: APIM gateway URL for bot requests
+    - ViewData["AccessToken"]: Azure AD JWT token for authenticating with APIM
+
+    Key Features:
+    - Server-side token acquisition (tokens acquired in HomeController)
+    - XMLHttpRequest interception to inject Azure AD JWT into all bot requests
+    - Single Sign-On (SSO) support via channelData.oauthAccessToken
+    - No client-side token refresh (page refresh required when token expires)
+
+    Architecture:
+    Browser → WebChat JS → XHR Interceptor (adds JWT) → APIM → Copilot Studio
+*@
+
 @{
     ViewData["Title"] = "Copilot Studio Chat";
 }
@@ -13,18 +33,49 @@
 
 @section Scripts {
     <script>
+        /**
+         * WebChat Initialization with Azure AD Authentication
+         *
+         * This script integrates Bot Framework WebChat with Azure AD authentication through APIM.
+         *
+         * Key Concepts:
+         * 1. Server-Side Token Acquisition: Tokens are acquired in HomeController using ITokenAcquisition
+         *    and passed to the view via ViewData. This is more secure than client-side token acquisition.
+         *
+         * 2. XMLHttpRequest Interception: WebChat uses XHR for all API calls. We intercept these requests
+         *    to inject Azure AD JWT tokens before they reach APIM.
+         *
+         * 3. Token Lifecycle (MVC-specific):
+         *    - Tokens are cached in server-side session (AddSessionTokenCaches)
+         *    - MSAL.NET automatically refreshes tokens on the server
+         *    - When tokens expire, user must refresh the page to get new tokens from server
+         *    - For production: Implement AJAX endpoint for token refresh without page reload
+         *
+         * 4. Direct Line API: WebChat communicates with bots via Direct Line protocol
+         *    - APIM proxies Direct Line API calls to Copilot Studio
+         *    - We pass Azure AD JWT instead of Direct Line token
+         *    - APIM validates JWT and removes it before forwarding to Copilot Studio
+         *
+         * Authentication Flow:
+         * User → Azure AD (login) → MVC App (ITokenAcquisition) → View (token in ViewData)
+         * → WebChat (XHR interceptor) → APIM (JWT validation) → Copilot Studio
+         */
         (async function () {
+            // Get authentication context from server-side ViewData
+            // These values were set in HomeController.Index() action
             const apimEndpoint = '@ViewData["ApimEndpoint"]';
             const accessToken = '@ViewData["AccessToken"]';
             const userName = '@ViewData["UserName"]';
             const userId = '@(User.Identity?.Name ?? "user")';
 
+            // Validate configuration
             if (!apimEndpoint || apimEndpoint === 'YOUR_APIM_NAME.azure-api.net/bot') {
                 document.getElementById('webchat').innerHTML =
                     '<div class="alert alert-warning">Please configure your APIM endpoint in appsettings.json</div>';
                 return;
             }
 
+            // Validate token acquisition
             if (!accessToken) {
                 document.getElementById('webchat').innerHTML =
                     '<div class="alert alert-danger">Failed to acquire access token. Please try logging in again.</div>';
@@ -32,34 +83,147 @@
             }
 
             try {
-                // Start conversation through APIM
-                const conversationResponse = await fetch(`${apimEndpoint}/v3/directline/conversations`, {
-                    method: 'POST',
-                    headers: {
-                        'Authorization': `Bearer ${accessToken}`,
-                        'Content-Type': 'application/json'
+                /**
+                 * XMLHttpRequest Interception for Azure AD Token Injection
+                 *
+                 * WebChat SDK uses XMLHttpRequest for all Direct Line API calls (REST, not WebSocket).
+                 * We intercept XHR methods to inject Azure AD JWT tokens into requests going to APIM.
+                 *
+                 * Why Interception is Needed:
+                 * - WebChat expects to use a Direct Line token for authentication
+                 * - We want to use Azure AD JWT instead for enterprise security
+                 * - APIM validates Azure AD JWT and removes it before forwarding to Copilot Studio
+                 * - This pattern works for ALL bot requests without modifying WebChat SDK
+                 *
+                 * Interception Steps:
+                 * 1. open(): Capture request URL and method for inspection
+                 * 2. setRequestHeader(): Prevent WebChat from setting its own Authorization header
+                 * 3. send(): Inject Azure AD JWT Authorization header before sending to APIM
+                 *
+                 * Token Refresh Limitation (MVC-specific):
+                 * - Token is static from page load (server-side rendered)
+                 * - No client-side token refresh in this implementation
+                 * - When token expires: User must refresh page to get new token from server
+                 * - For production: Consider implementing AJAX endpoint for token refresh
+                 */
+                const originalXHROpen = XMLHttpRequest.prototype.open;
+                const originalXHRSetRequestHeader = XMLHttpRequest.prototype.setRequestHeader;
+                const originalXHRSend = XMLHttpRequest.prototype.send;
+
+                /**
+                 * Step 1: Intercept XMLHttpRequest.open()
+                 *
+                 * Captures the request URL and method when a request is opened.
+                 * We store these on the XHR instance for later inspection in send().
+                 *
+                 * This allows us to identify which requests are going to APIM and need token injection.
+                 */
+                XMLHttpRequest.prototype.open = function(method, url, ...rest) {
+                    this._url = url.toString();
+                    this._method = method;
+                    return originalXHROpen.apply(this, [method, url, ...rest]);
+                };
+
+                /**
+                 * Step 2: Intercept XMLHttpRequest.setRequestHeader()
+                 *
+                 * Prevents WebChat from setting its own Authorization header for APIM requests.
+                 * WebChat would normally use a Direct Line token, but we want to use Azure AD JWT instead.
+                 *
+                 * How it works:
+                 * - Check if this is an Authorization header for an APIM request
+                 * - If yes: Skip setting the header (we'll add our own in send())
+                 * - If no: Allow the header to be set normally
+                 */
+                XMLHttpRequest.prototype.setRequestHeader = function(name, value) {
+                    // Skip Authorization header for APIM requests - we'll add our own in send()
+                    if (name === 'Authorization' && this._url?.includes(apimEndpoint)) {
+                        this._skipAuth = true;
+                        return;
                     }
-                });
 
-                if (!conversationResponse.ok) {
-                    throw new Error(`Failed to start conversation: ${conversationResponse.statusText}`);
-                }
+                    return originalXHRSetRequestHeader.apply(this, [name, value]);
+                };
 
-                const { conversationId, token: conversationToken } = await conversationResponse.json();
+                /**
+                 * Step 3: Intercept XMLHttpRequest.send()
+                 *
+                 * Injects Azure AD JWT Authorization header just before the request is sent to APIM.
+                 * This is the final step where we add authentication to all bot requests.
+                 *
+                 * How it works:
+                 * - Check if request URL includes APIM endpoint
+                 * - If yes: Add "Authorization: Bearer {Azure AD JWT}" header
+                 * - Send the request with the Azure AD token
+                 *
+                 * Security Note:
+                 * - Token is from server-side ViewData (secure)
+                 * - Token is static per page load (refresh page for new token)
+                 * - APIM validates token before forwarding to Copilot Studio
+                 */
+                XMLHttpRequest.prototype.send = function(body) {
+                    const url = this._url;
 
-                // Create Direct Line connection with APIM endpoint
+                    // Only intercept requests going to APIM
+                    if (url && url.includes(apimEndpoint)) {
+                        // Use the Azure AD JWT token from the server
+                        originalXHRSetRequestHeader.call(this, 'Authorization', `Bearer ${accessToken}`);
+                    }
+
+                    // Send the request
+                    return originalXHRSend.apply(this, [body]);
+                };
+
+                /**
+                 * Create Direct Line Connection
+                 *
+                 * Configures WebChat to communicate with Copilot Studio through APIM.
+                 *
+                 * Configuration:
+                 * - token: We pass Azure AD JWT (not Direct Line token)
+                 *   APIM expects JWT for authentication and removes it before forwarding
+                 *
+                 * - domain: APIM endpoint + /v3/directline path
+                 *   This is the Direct Line API base URL that APIM proxies
+                 *   Example: https://your-apim.azure-api.net/bot/v3/directline
+                 *
+                 * - webSocket: false (use REST polling instead of WebSocket)
+                 *   REST is more compatible with APIM and easier to debug
+                 *   For production with high message volume, consider enabling WebSocket
+                 */
                 const directLine = window.WebChat.createDirectLine({
-                    token: conversationToken,
-                    domain: apimEndpoint,
-                    webSocket: false // APIM may not support WebSocket in all tiers
+                    token: accessToken, // Use Azure AD JWT, not Direct Line token
+                    domain: `${apimEndpoint}/v3/directline`, // Add /v3/directline path
+                    webSocket: false
                 });
 
-                // Create store middleware to inject access token for SSO
+                /**
+                 * WebChat Store Middleware
+                 *
+                 * Redux-style middleware that intercepts WebChat actions to add custom behavior.
+                 * This allows us to modify actions before they're processed by WebChat's internal state.
+                 *
+                 * Key Features:
+                 * 1. Send User Info on Connection: When Direct Line connection succeeds, send user context
+                 * 2. Inject SSO Token: Add OAuth token to every outgoing message for Single Sign-On
+                 *
+                 * Action Types:
+                 * - DIRECT_LINE/CONNECT_FULFILLED: Triggered when Direct Line connection succeeds
+                 * - DIRECT_LINE/POST_ACTIVITY: Triggered when user sends a message or activity
+                 *
+                 * channelData.oauthAccessToken:
+                 * - Enables Single Sign-On (SSO) with Copilot Studio
+                 * - Bot can use this token to call Microsoft Graph or other APIs on user's behalf
+                 * - Prevents additional login prompts in bot conversations
+                 * - Token is automatically passed to bot with every message
+                 */
                 const store = window.WebChat.createStore(
                     {},
                     ({ dispatch }) => next => action => {
+                        // When Direct Line connection is established, send user context
                         if (action.type === 'DIRECT_LINE/CONNECT_FULFILLED') {
-                            // Send initial event with SSO token
+                            // Send initial event with user info to bot
+                            // Bot can use this to personalize conversation and track user
                             dispatch({
                                 type: 'WEB_CHAT/SEND_EVENT',
                                 payload: {
@@ -73,7 +237,8 @@
                             });
                         }
 
-                        // Inject access token into all outgoing activities
+                        // Inject OAuth access token into every outgoing message for SSO
+                        // This enables the bot to access user resources without additional login
                         if (action.type === 'DIRECT_LINE/POST_ACTIVITY') {
                             action = {
                                 ...action,
@@ -83,7 +248,7 @@
                                         ...action.payload.activity,
                                         channelData: {
                                             ...action.payload.activity.channelData,
-                                            oauthAccessToken: accessToken
+                                            oauthAccessToken: accessToken // Azure AD JWT for SSO
                                         }
                                     }
                                 }
@@ -94,17 +259,36 @@
                     }
                 );
 
-                // Get user initials
+                // Extract user initials for avatar display
                 const userInitials = userName.substring(0, 2).toUpperCase();
 
-                // Style options for the webchat
+                /**
+                 * WebChat Style Customization
+                 *
+                 * Configures the visual appearance of the chat interface.
+                 * See https://github.com/microsoft/BotFramework-WebChat for full style options.
+                 */
                 const styleOptions = {
-                    hideUploadButton: true,
-                    botAvatarInitials: 'CS',
-                    userAvatarInitials: userInitials
+                    hideUploadButton: true, // Hide file upload button (optional - remove if needed)
+                    botAvatarInitials: 'CS', // Copilot Studio avatar initials
+                    userAvatarInitials: userInitials // User's initials from display name
                 };
 
-                // Render the webchat
+                /**
+                 * Render WebChat UI
+                 *
+                 * Initializes and renders the Bot Framework WebChat interface.
+                 *
+                 * Configuration:
+                 * - directLine: Connection to bot via APIM (configured above)
+                 * - store: Redux middleware for custom behavior (SSO token injection)
+                 * - styleOptions: Visual customization (avatars, buttons, colors)
+                 * - userID: Unique identifier for user (used for conversation tracking)
+                 * - username: Display name shown in chat interface
+                 *
+                 * The WebChat component is rendered into the #webchat div element.
+                 * All bot communication flows through the XHR interceptor → APIM → Copilot Studio.
+                 */
                 window.WebChat.renderWebChat(
                     {
                         directLine: directLine,
@@ -124,14 +308,27 @@
     </script>
 }
 
+<!--
+    Chat Interface Styles
+
+    Custom CSS for the chat page layout.
+    Uses flexbox to create a full-height chat interface with fixed header.
+
+    Layout Structure:
+    - .chat-page: Full-height container using viewport height
+    - .chat-header: Fixed-height welcome header at top
+    - .webchat-container: Flexible chat area that fills remaining space
+-->
 <style>
+    /* Full-height container for chat page */
     .chat-page {
         display: flex;
         flex-direction: column;
-        height: calc(100vh - 100px);
+        height: calc(100vh - 100px); /* Full viewport height minus navbar/margins */
         padding: 0;
     }
 
+    /* Welcome header at top of chat */
     .chat-header {
         padding: 1rem 2rem;
         background-color: #f8f9fa;
@@ -141,7 +338,7 @@
     .chat-header h2 {
         margin: 0 0 0.5rem 0;
         font-size: 1.5rem;
-        color: #0078d4;
+        color: #0078d4; /* Microsoft blue */
     }
 
     .chat-header p {
@@ -149,12 +346,14 @@
         color: #6c757d;
     }
 
+    /* WebChat container that fills remaining space */
     .webchat-container {
-        flex: 1;
-        overflow: hidden;
+        flex: 1; /* Take all remaining vertical space */
+        overflow: hidden; /* Prevent scrolling outside WebChat */
         background-color: white;
     }
 
+    /* Ensure WebChat fills the container height */
     .webchat-container > * {
         height: 100%;
     }

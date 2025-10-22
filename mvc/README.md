@@ -37,6 +37,8 @@ Before running this application, you need:
 
 ## Setup Instructions
 
+> For the demo, you may need to update the ports in `Properties/launchSettings.json` for HTTP and HTTPS. Whichever ports you have set there, use those in the steps below.
+
 ### 1. Azure Entra ID Configuration
 
 1. Go to [Azure Portal](https://portal.azure.com)
