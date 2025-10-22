@@ -436,7 +436,14 @@ Ensure all redirect URIs are configured:
 - Platform: Mobile and desktop applications
 - URI: `http://localhost`
 
-### 5.3 Grant Default API Permissions
+### 5.3 Enable Public Client Flows (for Console App)
+
+1. Under the app registration, go to **Authentication**
+2. Scroll down to **Advanced settings** > **Allow public client flows**
+3. Set **Enable the following mobile and desktop flows** to **Yes**
+4. Click **Save**
+
+### 5.4 Grant Default API Permissions
 
 Configure permissions from all users.  
 (NOTE: An administrator may be required to do this.)
@@ -458,7 +465,7 @@ Configure permissions from all users.
 
     This will open a prompt for you to authenticate along with a dialog box asking to grant permissions to the API. Grant consent, and make sure you check the box to grant consent for your entire organization.
 
-### 5.4 Grant Additional API Permissions (Optional)
+### 5.5 Grant Additional API Permissions (Optional)
 
 If your bot needs to call additional Microsoft Graph permissions on behalf of users:
 

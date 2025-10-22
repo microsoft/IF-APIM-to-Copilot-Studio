@@ -59,6 +59,10 @@ class Program
         var userId = authService.GetUserId() ?? "user";
         var userName = authService.GetUserDisplayName() ?? "User";
 
+        Console.WriteLine($"✓ Access Token acquired for {userName}");
+        Console.WriteLine($"✓ User ID: {userId}");
+        Console.WriteLine($"✓ User Display Name: {userName}");
+        Console.WriteLine($"✓ Access Token: {accessToken?.Substring(0, 20)}...");
         Console.WriteLine();
         Console.WriteLine("Step 2: Connect to Copilot Studio via APIM");
         Console.WriteLine("-------------------------------------------");
@@ -118,10 +122,12 @@ class Program
             for (int retry = 0; retry < maxRetries; retry++)
             {
                 var (messages, newWatermark) = await copilotService.GetResponsesWithWatermarkAsync(watermark);
-                watermark = newWatermark;
 
                 if (messages.Count > 0)
                 {
+                    // Only update watermark when we actually receive messages
+                    watermark = newWatermark;
+
                     foreach (var message in messages)
                     {
                         Console.WriteLine($"Bot: {message}");

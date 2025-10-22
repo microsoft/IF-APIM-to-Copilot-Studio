@@ -34,9 +34,11 @@ public class CopilotStudioService
         try
         {
             // Start conversation through APIM
+            // Send empty JSON object with proper Content-Type header
+            var content = new StringContent("{}", Encoding.UTF8, "application/json");
             var response = await _httpClient.PostAsync(
                 $"{_apimEndpoint}/v3/directline/conversations",
-                null);
+                content);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -44,8 +46,8 @@ public class CopilotStudioService
                 return false;
             }
 
-            var content = await response.Content.ReadAsStringAsync();
-            var conversationData = JsonSerializer.Deserialize<JsonElement>(content);
+            var message = await response.Content.ReadAsStringAsync();
+            var conversationData = JsonSerializer.Deserialize<JsonElement>(message);
 
             _conversationId = conversationData.GetProperty("conversationId").GetString();
             Console.WriteLine("✓ Connected to Copilot Studio via APIM");

@@ -95,7 +95,19 @@ public class AuthenticationService
 
     public string? GetUserId()
     {
-        return _authResult?.Account?.HomeAccountId?.Identifier;
+        // Return the oid (object ID) claim from the token
+        // This matches what APIM extracts and sets as from.id
+        if (_authResult?.ClaimsPrincipal != null)
+        {
+            var oidClaim = _authResult.ClaimsPrincipal.FindFirst("oid");
+            if (oidClaim != null)
+            {
+                return oidClaim.Value;
+            }
+        }
+
+        // Fallback to the object identifier from the account
+        return _authResult?.Account?.HomeAccountId?.ObjectId;
     }
 
     public string? GetUserDisplayName()
